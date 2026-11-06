@@ -5,6 +5,14 @@ import com.hackidim.mobilajanda.domain.Calculations
 import com.hackidim.mobilajanda.domain.MoneyFormatter
 import java.util.UUID
 
+data class WageLineDraftInput(
+    val personId: String,
+    val dailyRateKurus: Long,
+    val dayFactorBps: Int,
+    val dayKind: String,
+    val note: String? = null
+)
+
 class AgendaRepository(private val db: AppDatabase) {
     val dao = db.dao()
 
@@ -21,6 +29,96 @@ class AgendaRepository(private val db: AppDatabase) {
                 dao.insertCategory(WorkCategoryEntity(UUID.randomUUID().toString(), name, normalized, group, sortOrder = index))
             }
         }
+        if (dao.observePersonsSnapshot().none { it.isMe }) {
+            dao.insertPerson(PersonEntity(UUID.randomUUID().toString(), "Ben", roleType = "OWNER", isMe = true))
+        }
+    }
+
+    suspend fun addEmployer(name: String, phone: String? = null, address: String? = null): String {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "İşveren adı zorunludur." }
+        val existing = dao.findEmployerByName(clean)
+        if (existing != null) return existing.id
+        val id = UUID.randomUUID().toString()
+        dao.insertEmployer(EmployerEntity(id, clean, phone, address))
+        return id
+    }
+
+    suspend fun addDailyWageRecord(
+        direction: String,
+        date: String,
+        employerId: String?,
+        jobId: String?,
+        location: String,
+        notes: String?,
+        categoryIds: List<String>,
+        lines: List<WageLineDraftInput>
+    ): String = db.withTransaction {
+        require(direction == "INCOME" || direction == "EXPENSE") { "Yevmiye türü geçersiz." }
+        require(location.isNotBlank()) { "Çalışma yeri zorunludur." }
+        require(lines.isNotEmpty()) { "En az bir kişi eklemelisin." }
+        if (direction == "INCOME") require(!employerId.isNullOrBlank()) { "İşveren seçmelisin." }
+        if (direction == "EXPENSE") require(!jobId.isNullOrBlank()) { "Kendi işlerinden birini seçmelisin." }
+        val recordId = UUID.randomUUID().toString()
+        dao.insertDailyWageRecord(DailyWageRecordEntity(recordId, direction, date, employerId, jobId, location.trim(), notes?.ifBlank { null }))
+        categoryIds.distinct().forEach { dao.insertWageCategory(DailyWageWorkCategoryCrossRef(recordId, it)) }
+        lines.forEach { draft ->
+            require(draft.dailyRateKurus > 0) { "Günlük yevmiye sıfırdan büyük olmalı." }
+            require(draft.dayFactorBps in 1..100_000) { "Gün katsayısı 0 ile 10 arasında olmalı." }
+            val person = dao.getPerson(draft.personId) ?: error("Kişi kaydı bulunamadı.")
+            val earned = Calculations.wageEarned(draft.dailyRateKurus, draft.dayFactorBps)
+            val countsAsProjectCost = direction == "EXPENSE" && !person.isMe
+            dao.insertDailyWageLine(
+                DailyWageLineEntity(
+                    id = UUID.randomUUID().toString(), recordId = recordId, personId = person.id,
+                    dayKind = draft.dayKind, dayFactorBps = draft.dayFactorBps,
+                    dailyRateKurus = draft.dailyRateKurus, earnedAmountKurus = earned,
+                    isMeAtRecordTime = person.isMe, countsAsProjectCost = countsAsProjectCost,
+                    note = draft.note?.ifBlank { null }
+                )
+            )
+        }
+        recordId
+    }
+
+    suspend fun addIncomeCollection(
+        recordId: String,
+        mode: String,
+        date: String,
+        allocations: List<Pair<String, Long>>,
+        note: String?
+    ) = db.withTransaction {
+        require(mode == "DIRECT" || mode == "BULK_TO_ME") { "Ödeme yöntemi geçersiz." }
+        require(allocations.isNotEmpty() && allocations.all { it.second > 0 }) { "Ödeme dağılımını gir." }
+        require(allocations.map { it.first }.distinct().size == allocations.size) { "Aynı kişiyi iki kez seçemezsin." }
+        allocations.forEach { (lineId, amount) ->
+            val line = dao.getWageLine(lineId) ?: error("Yevmiye satırı bulunamadı.")
+            val previouslyCollected = dao.getWageCollectedForLine(lineId)
+            require(amount <= line.earnedAmountKurus - previouslyCollected) { "Ödeme, kişinin kalan yevmiyesini aşamaz." }
+        }
+        val total = allocations.sumOf { it.second }
+        val collectionId = UUID.randomUUID().toString()
+        dao.insertWageCollection(WageCollectionEntity(collectionId, recordId, mode, date, total, note?.ifBlank { null }))
+        allocations.forEach { (lineId, amount) ->
+            dao.insertWageCollectionAllocation(WageCollectionAllocationEntity(UUID.randomUUID().toString(), collectionId, lineId, amount))
+        }
+    }
+
+    suspend fun distributeIncomeAllocation(allocationId: String, date: String, amountKurus: Long, note: String?) = db.withTransaction {
+        require(amountKurus > 0) { "Dağıtılacak tutar sıfırdan büyük olmalı." }
+        val allocation = dao.getWageAllocation(allocationId) ?: error("Dağıtım kaydı bulunamadı.")
+        val already = dao.getWageDistributedForAllocation(allocationId)
+        require(amountKurus <= allocation.allocatedAmountKurus - already) { "Dağıtım, elindeki tutarı aşamaz." }
+        dao.insertWageDistribution(WageDistributionEntity(UUID.randomUUID().toString(), allocationId, date, amountKurus, note?.ifBlank { null }))
+    }
+
+    suspend fun addWageCostPayment(wageLineId: String, date: String, amountKurus: Long, note: String?) = db.withTransaction {
+        require(amountKurus > 0) { "Ödeme sıfırdan büyük olmalı." }
+        val line = dao.getWageLine(wageLineId) ?: error("Yevmiye satırı bulunamadı.")
+        require(line.countsAsProjectCost) { "Kendi emeğin için ödeme borcu oluşturulmaz." }
+        val already = dao.getWageCostPaidForLine(wageLineId)
+        require(amountKurus <= line.earnedAmountKurus - already) { "Ödeme, kalan yevmiyeyi aşamaz." }
+        dao.insertDailyWageCostPayment(DailyWageCostPaymentEntity(UUID.randomUUID().toString(), wageLineId, date, amountKurus, note = note?.ifBlank { null }))
     }
 
     suspend fun addJob(
@@ -93,6 +191,13 @@ class AgendaRepository(private val db: AppDatabase) {
         require(amountKurus > 0) { "Ödeme tutarı sıfırdan büyük olmalıdır." }
         dao.insertJobPayment(JobPaymentEntity(UUID.randomUUID().toString(), jobId, date, amountKurus, note = note?.ifBlank { null }))
     }
+
+    suspend fun assignPersonToJob(jobId: String, personId: String, role: String, date: String? = null, note: String? = null) {
+        require(role in setOf("WORKER", "SUBCONTRACTOR", "ELECTRICIAN", "PLASTERER", "OTHER"))
+        dao.insertJobAssignment(JobPersonAssignmentEntity(UUID.randomUUID().toString(), jobId, personId, role, date, note = note?.ifBlank { null }))
+    }
+
+    suspend fun removeJobAssignment(id: String) = dao.deleteJobAssignment(id)
 
     suspend fun addAgreement(jobId: String, personId: String, scopeType: String, amountKurus: Long, date: String, notes: String?): String {
         require(amountKurus >= 0) { "Anlaşma tutarı negatif olamaz." }
