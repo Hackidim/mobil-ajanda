@@ -21,15 +21,15 @@ android {
 
     signingConfigs {
         val storePath = System.getenv("ANDROID_KEYSTORE_PATH")
-        val storePassword = System.getenv("KEYSTORE_PASSWORD")
-        val keyAliasValue = System.getenv("KEY_ALIAS")
-        val keyPasswordValue = System.getenv("KEY_PASSWORD")
-        if (!storePath.isNullOrBlank() && !storePassword.isNullOrBlank() && !keyAliasValue.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()) {
+        val storePasswordEnv = System.getenv("KEYSTORE_PASSWORD")
+        val keyAliasEnv = System.getenv("KEY_ALIAS")
+        val keyPasswordEnv = System.getenv("KEY_PASSWORD")
+        if (!storePath.isNullOrBlank() && !storePasswordEnv.isNullOrBlank() && !keyAliasEnv.isNullOrBlank() && !keyPasswordEnv.isNullOrBlank()) {
             create("release") {
                 storeFile = file(storePath)
-                storePassword = storePassword
-                keyAlias = keyAliasValue
-                keyPassword = keyPasswordValue
+                storePassword = storePasswordEnv
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
             }
         }
     }
