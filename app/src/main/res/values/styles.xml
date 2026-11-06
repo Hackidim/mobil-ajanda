@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.MobilAjanda" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#202326</item>
+        <item name="android:navigationBarColor">#202326</item>
+        <item name="android:windowBackground">#F3F2EF</item>
+        <item name="android:colorAccent">#D98B46</item>
+    </style>
+</resources>

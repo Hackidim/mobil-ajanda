@@ -1,0 +1,506 @@
+package com.hackidim.mobilajanda.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Construction
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.SouthEast
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hackidim.mobilajanda.data.AgendaRepository
+import com.hackidim.mobilajanda.data.JobEntity
+import com.hackidim.mobilajanda.data.SubcontractAgreementEntity
+import com.hackidim.mobilajanda.data.WorkCategoryEntity
+import com.hackidim.mobilajanda.domain.MoneyFormatter
+import com.hackidim.mobilajanda.ui.components.MoneyField
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun DashboardScreen(
+    repository: AgendaRepository,
+    padding: PaddingValues,
+    isReports: Boolean = false,
+    onOpenJob: (String) -> Unit
+) {
+    val jobs by repository.dao.observeJobs().collectAsStateWithLifecycle(initialValue = emptyList())
+    val active = jobs.count { it.status == "ACTIVE" }
+    val planned = jobs.count { it.status == "PLANNED" }
+    Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(if (isReports) "Genel görünüm" else "Günaydın, usta", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(if (isReports) "İş defterinin güncel özeti" else "İşlerinin ve hesaplarının kontrolü sende.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            SummaryCard("Aktif işler", active.toString(), "Şu anda devam eden", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+            SummaryCard("Planlanan", planned.toString(), "Başlamayı bekleyen", Modifier.weight(1f), MaterialTheme.colorScheme.secondary)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Son işler", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        if (jobs.isEmpty()) EmptyState("Henüz iş kaydı yok", "İlk şantiyeni ekleyerek defterini oluşturmaya başla.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(jobs.take(5), key = { it.id }) { job -> JobCard(job, onClick = { onOpenJob(job.id) }) }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(title: String, value: String, caption: String, modifier: Modifier, accent: androidx.compose.ui.graphics.Color) {
+    ElevatedCard(modifier = modifier, shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(16.dp)) {
+            Surface(color = accent.copy(alpha = .12f), shape = RoundedCornerShape(10.dp)) {
+                Icon(Icons.Default.Work, null, Modifier.padding(8.dp).size(18.dp), tint = accent)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(value, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun JobsScreen(
+    repository: AgendaRepository,
+    padding: PaddingValues,
+    onCreate: () -> Unit,
+    onOpen: (String) -> Unit
+) {
+    val jobs by repository.dao.observeJobs().collectAsStateWithLifecycle(initialValue = emptyList())
+    var query by remember { mutableStateOf("") }
+    val filtered = jobs.filter { it.name.contains(query, true) || (it.address?.contains(query, true) == true) }
+    Scaffold(
+        modifier = Modifier.padding(padding),
+        topBar = { androidx.compose.material3.TopAppBar(title = { Text("İş defteri", fontWeight = FontWeight.Bold) }) },
+        floatingActionButton = { FloatingActionButton(onClick = onCreate, containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary) { Icon(Icons.Default.Add, "Yeni iş") } }
+    ) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner).padding(horizontal = 18.dp)) {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("İş veya adres ara") })
+            Spacer(Modifier.height(12.dp))
+            Text("${filtered.size} kayıt", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            if (filtered.isEmpty()) EmptyState("Aradığın iş bulunamadı", "Yeni bir iş ekleyebilir veya aramayı temizleyebilirsin.")
+            else LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(filtered, key = { it.id }) { JobCard(it, onClick = { onOpen(it.id) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JobCard(job: JobEntity, onClick: () -> Unit) {
+    val paid by remember(job.id) { androidx.compose.runtime.mutableStateOf(0L) }
+    ElevatedCard(onClick = onClick, shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .08f)) {
+                Icon(Icons.Default.Construction, null, Modifier.padding(12.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(job.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(job.address ?: "Adres eklenmedi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                Text("${statusLabel(job.status)}  ·  ${MoneyFormatter.formatKurus(job.agreedAmountKurus, true)}", style = MaterialTheme.typography.labelMedium)
+            }
+            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun statusLabel(status: String) = when (status) {
+    "ACTIVE" -> "Devam ediyor"
+    "PLANNED" -> "Planlandı"
+    "ON_HOLD" -> "Beklemede"
+    "COMPLETED" -> "Tamamlandı"
+    else -> "İptal"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun JobFormScreen(repository: AgendaRepository, padding: PaddingValues, onBack: () -> Unit, onSaved: (String) -> Unit) {
+    val categories by repository.dao.observeActiveCategories().collectAsStateWithLifecycle(initialValue = emptyList())
+    var name by remember { mutableStateOf("") }
+    var customer by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
+    var status by remember { mutableStateOf("ACTIVE") }
+    var notes by remember { mutableStateOf("") }
+    val selected = remember { mutableStateListOf<String>() }
+    var showAddCategory by remember { mutableStateOf(false) }
+    var categoryError by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Scaffold(modifier = Modifier.padding(padding), topBar = {
+        TopAppBar(title = { Text("Yeni iş", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Geri") } })
+    }) { inner ->
+        LazyColumn(Modifier.fillMaxSize().padding(inner).padding(horizontal = 18.dp), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { SectionTitle("İş bilgileri") }
+            item { OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), label = { Text("İş / şantiye adı *") }, singleLine = true) }
+            item { OutlinedTextField(customer, { customer = it }, Modifier.fillMaxWidth(), label = { Text("Müşteri / işveren") }, singleLine = true) }
+            item { OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Şantiye adresi") }) }
+            item { MoneyField(amount, { amount = it }, Modifier.fillMaxWidth(), label = "Anlaşılan toplam ücret (₺)") }
+            item { OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Başlangıç tarihi (gg.aa.yyyy)") }, singleLine = true) }
+            item {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf("ACTIVE" to "Devam", "PLANNED" to "Planlandı", "ON_HOLD" to "Beklemede").forEachIndexed { index, pair ->
+                        SegmentedButton(selected = status == pair.first, onClick = { status = pair.first }, shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(pair.second) }
+                    }
+                }
+            }
+            item { SectionTitle("Yapılacak iş kalemleri") }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    categories.forEach { category ->
+                        val checked = category.id in selected
+                        AssistChip(onClick = { if (checked) selected.remove(category.id) else selected.add(category.id) }, label = { Text(category.name) }, leadingIcon = if (checked) ({ Text("✓") }) else null)
+                    }
+                }
+                TextButtonWithAdd("Listede yok mu?  + Ekle") { showAddCategory = true }
+                categoryError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+            item { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notlar") }, minLines = 2) }
+            item { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+            item {
+                Button(onClick = {
+                    if (name.isBlank()) { error = "İş / şantiye adı zorunludur."; return@Button }
+                    val isoDate = parseTurkishDate(date)
+                    if (isoDate == null) { error = "Tarihi gg.aa.yyyy biçiminde gir."; return@Button }
+                    val amountKurus = if (amount.isBlank()) 0L else MoneyFormatter.parseKurus(amount)
+                    if (amount.isNotBlank() && amountKurus == null) { error = "Tutar biçimini kontrol et."; return@Button }
+                    saving = true
+                    scope.launch {
+                        runCatching { repository.addJob(name, customer, address, isoDate, status, amountKurus ?: 0L, notes, selected.toList()) }
+                            .onSuccess(onSaved).onFailure { error = it.message ?: "Kayıt yapılamadı." }
+                        saving = false
+                    }
+                }, modifier = Modifier.fillMaxWidth().height(54.dp), enabled = !saving) { Text(if (saving) "Kaydediliyor…" else "İŞİ KAYDET") }
+            }
+        }
+    }
+    if (showAddCategory) AddCategoryDialog(repository, onDismiss = { showAddCategory = false }, onCreated = { id -> selected.add(id); showAddCategory = false })
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: PaddingValues, onBack: () -> Unit) {
+    val job by repository.dao.observeJob(jobId).collectAsStateWithLifecycle(initialValue = null)
+    val payments by repository.dao.observeJobPayments(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val paid by repository.dao.observeJobPaidTotal(jobId).collectAsStateWithLifecycle(initialValue = 0L)
+    val categories by repository.dao.observeJobCategories(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val agreements by repository.dao.observeAgreements(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val materials by repository.dao.observeMaterials(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
+    var dialog by remember { mutableStateOf("") }
+    var selectedAgreement by remember { mutableStateOf<SubcontractAgreementEntity?>(null) }
+    val people by repository.dao.observePersons().collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+
+    Scaffold(modifier = Modifier.padding(padding), topBar = {
+        TopAppBar(title = { Text(job?.name ?: "İş detayı", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Geri") } })
+    }) { inner ->
+        if (job == null) Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) { Text("İş kaydı bulunamadı.") }
+        else LazyColumn(Modifier.fillMaxSize().padding(inner).padding(horizontal = 18.dp), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                ElevatedCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text(statusLabel(job!!.status), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
+                        Text(job!!.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(job!!.customerId?.let { "Müşteri kaydı" } ?: "Müşteri eklenmedi", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(job!!.address ?: "Adres eklenmedi", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Divider(Modifier.padding(vertical = 12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column { Text("Anlaşılan", style = MaterialTheme.typography.labelMedium); Text(MoneyFormatter.formatKurus(job!!.agreedAmountKurus, true), fontWeight = FontWeight.Bold) }
+                            Column(horizontalAlignment = Alignment.End) { Text("Tahsil edilen", style = MaterialTheme.typography.labelMedium); Text(MoneyFormatter.formatKurus(paid, true), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold) }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val remain = job!!.agreedAmountKurus - paid
+                        Text("Kalan alacak", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(MoneyFormatter.formatKurus(remain, true), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            item { SectionTitle("İş kalemleri") }
+            item { if (categories.isEmpty()) Text("Henüz iş kalemi seçilmedi.", color = MaterialTheme.colorScheme.onSurfaceVariant) else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { categories.forEach { AssistChip(onClick = {}, label = { Text(it.name) }) } } }
+            item {
+                SectionHeader("Tahsilatlar", "+ Ödeme") { dialog = "jobPayment" }
+            }
+            if (payments.isEmpty()) item { Text("Henüz tahsilat yok.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(payments, key = { it.id }) { payment ->
+                LedgerLine(payment.paymentDate, "Tahsilat", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note)
+            }
+            item { SectionHeader("Taşeron anlaşmaları", "+ Taşeron ekle") { dialog = "agreement" } }
+            if (agreements.isEmpty()) item { Text("Bu işe henüz taşeron bağlanmadı.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(agreements, key = { it.id }) { agreement ->
+                val person by repository.dao.observePerson(agreement.personId).collectAsState(initial = null)
+                val contractorPayments by repository.dao.observeSubcontractorPaidTotal(agreement.id).collectAsState(initial = 0L)
+                val deductions by repository.dao.observeMaterialDeductionTotal(agreement.id).collectAsState(initial = 0L)
+                ElevatedCard(shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(person?.name ?: "Taşeron", fontWeight = FontWeight.Bold)
+                                Text(if (agreement.scopeType == "LABOR_AND_MATERIAL") "İşçilik + malzeme" else "Sadece işçilik", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(MoneyFormatter.formatKurus(agreement.agreedAmountKurus - contractorPayments - deductions, true), fontWeight = FontWeight.Bold)
+                        }
+                        Text("Anlaşma: ${MoneyFormatter.formatKurus(agreement.agreedAmountKurus, true)} · Ödeme: ${MoneyFormatter.formatKurus(contractorPayments, true)} · Mahsup: ${MoneyFormatter.formatKurus(deductions, true)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { selectedAgreement = agreement; dialog = "contractorPayment" }) { Text("Ödeme ekle") }
+                    }
+                }
+            }
+            item { SectionHeader("Malzeme alımları", "+ Malzeme") { dialog = "material" } }
+            if (materials.isEmpty()) item { Text("Henüz malzeme kaydı yok.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(materials, key = { it.id }) { material ->
+                LedgerLine(material.purchaseDate, material.itemName, MoneyFormatter.formatKurus(material.amountKurus, true), if (material.accountingTreatment == "DEDUCT_FROM_SUBCONTRACT") "Taşeron bakiyesinden düşüldü" else "Ayrı iş gideri")
+            }
+        }
+    }
+
+    when (dialog) {
+        "jobPayment" -> SimpleMoneyDialog("Tahsilat ekle", "Tahsilat tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addJobPayment(jobId, date, amount, note) }; dialog = "" }
+        "agreement" -> AddAgreementDialog(repository, jobId, people, onDismiss = { dialog = "" }) { dialog = "" }
+        "contractorPayment" -> selectedAgreement?.let { agreement -> SimpleMoneyDialog("Taşerona ödeme", "Ödeme tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addSubcontractorPayment(agreement.id, date, amount, note) }; dialog = "" } }
+        "material" -> AddMaterialDialog(repository, jobId, agreements, people, onDismiss = { dialog = "" }) { dialog = "" }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+
+@Composable
+private fun SectionHeader(title: String, action: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onClick) { Icon(Icons.Default.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(action) }
+    }
+}
+
+@Composable
+private fun LedgerLine(date: String, title: String, amount: String, note: String?) {
+    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text("$date${note?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(amount, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, description: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.Work, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.secondary)
+        Spacer(Modifier.height(10.dp))
+        Text(title, fontWeight = FontWeight.Bold)
+        Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun TextButtonWithAdd(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Icon(Icons.Default.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(text) }
+}
+
+@Composable
+fun AddCategoryDialog(repository: AgendaRepository, onDismiss: () -> Unit, onCreated: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Yeni iş kalemi") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), label = { Text("Kalem adı *") }, singleLine = true)
+            OutlinedTextField(group, { group = it }, Modifier.fillMaxWidth(), label = { Text("Grup (isteğe bağlı)") }, singleLine = true)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        } },
+        confirmButton = { Button(onClick = { scope.launch { runCatching { repository.addCategory(name, group) }.onSuccess(onCreated).onFailure { error = it.message } } }) { Text("Ekle") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+}
+
+@Composable
+private fun SimpleMoneyDialog(title: String, dateLabel: String, onDismiss: () -> Unit, onSave: (String, Long, String?) -> Unit) {
+    var date by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
+    var amount by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Tarih (gg.aa.yyyy)") }, singleLine = true)
+            MoneyField(amount, { amount = it }, Modifier.fillMaxWidth())
+            OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Not (isteğe bağlı)") }, minLines = 2)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        } },
+        confirmButton = { Button(onClick = { val value = MoneyFormatter.parseKurus(amount); if (value == null || value <= 0) error = "Geçerli bir tutar gir." else { val iso = parseTurkishDate(date); if (iso == null) error = "Tarihi gg.aa.yyyy biçiminde gir." else onSave(iso, value, note) } }) { Text("Kaydet") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+}
+
+@Composable
+private fun AddAgreementDialog(repository: AgendaRepository, jobId: String, people: List<com.hackidim.mobilajanda.data.PersonEntity>, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    var selectedPerson by remember { mutableStateOf(people.firstOrNull()?.id.orEmpty()) }
+    var scopeType by remember { mutableStateOf("LABOR_ONLY") }
+    var amount by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
+    var notes by remember { mutableStateOf("") }
+    var newPerson by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Taşeron anlaşması") },
+        text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(390.dp)) {
+            item { Text("Taşeron seç") }
+            items(people.filter { it.roleType in listOf("SUBCONTRACTOR", "MIXED", "WORKER") }, key = { it.id }) { person ->
+                SelectableRow(person.name, selectedPerson == person.id) { selectedPerson = person.id }
+            }
+            item { Divider(); OutlinedTextField(newPerson, { newPerson = it }, Modifier.fillMaxWidth(), label = { Text("Listede yok mu? Yeni kişi") }, singleLine = true) }
+            item { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("LABOR_ONLY" to "İşçilik", "LABOR_AND_MATERIAL" to "İşçilik + malzeme").forEachIndexed { index, pair -> SegmentedButton(scopeType == pair.first, { scopeType = pair.first }, SegmentedButtonDefaults.itemShape(index, 2)) { Text(pair.second) } }
+            } }
+            item { MoneyField(amount, { amount = it }, Modifier.fillMaxWidth(), "Anlaşılan ücret (₺)") }
+            item { OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Anlaşma tarihi (gg.aa.yyyy)") }, singleLine = true) }
+            item { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Not") }) }
+            item { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+        } },
+        confirmButton = { Button(onClick = { val amountValue = MoneyFormatter.parseKurus(amount); scope.launch {
+            runCatching {
+                val personId = if (newPerson.isNotBlank()) repository.addPerson(newPerson, roleType = "SUBCONTRACTOR") else selectedPerson
+                require(personId.isNotBlank()) { "Bir taşeron seç." }
+                require(amountValue != null) { "Anlaşılan ücreti gir." }
+                val iso = parseTurkishDate(date)
+                require(iso != null) { "Tarihi gg.aa.yyyy biçiminde gir." }
+                repository.addAgreement(jobId, personId, scopeType, amountValue, iso, notes)
+            }.onSuccess { onSaved() }.onFailure { error = it.message }
+        } }) { Text("Anlaşmayı kaydet") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+}
+
+@Composable
+private fun AddMaterialDialog(
+    repository: AgendaRepository, jobId: String, agreements: List<SubcontractAgreementEntity>, people: List<com.hackidim.mobilajanda.data.PersonEntity>, onDismiss: () -> Unit, onSaved: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
+    var selectedAgreementId by remember { mutableStateOf("") }
+    var treatment by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val selectedAgreement = agreements.firstOrNull { it.id == selectedAgreementId }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Malzeme gideri") },
+        text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(390.dp)) {
+            item { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Malzeme adı *") }, singleLine = true) }
+            item { MoneyField(amount, { amount = it }, Modifier.fillMaxWidth(), "Tutar (₺)") }
+            item { OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Alım tarihi (gg.aa.yyyy)") }, singleLine = true) }
+            item { Text("Hangi taşeron hesabı? (boş bırakılabilir)", style = MaterialTheme.typography.labelLarge) }
+            item { SelectableRow("Genel iş malzemesi", selectedAgreementId.isEmpty()) { selectedAgreementId = ""; treatment = "SEPARATE_JOB_EXPENSE" } }
+            items(agreements, key = { it.id }) { agreement ->
+                val person by repository.dao.observePerson(agreement.personId).collectAsState(initial = null)
+                SelectableRow("${person?.name ?: "Taşeron"} · ${if (agreement.scopeType == "LABOR_AND_MATERIAL") "İşçilik + malzeme" else "İşçilik"}", selectedAgreementId == agreement.id) {
+                    selectedAgreementId = agreement.id
+                    treatment = if (agreement.scopeType == "LABOR_AND_MATERIAL") "DEDUCT_FROM_SUBCONTRACT" else "SEPARATE_JOB_EXPENSE"
+                }
+            }
+            if (selectedAgreementId.isNotEmpty()) {
+                item { Text("Malzeme hesabı", style = MaterialTheme.typography.labelLarge) }
+                item { SelectableRow("Taşeron bakiyesinden düş; ayrıca gider yazma", treatment == "DEDUCT_FROM_SUBCONTRACT") { treatment = "DEDUCT_FROM_SUBCONTRACT" } }
+                item { SelectableRow("Ayrı iş gideri yaz; taşeron bakiyesini düşürme", treatment == "SEPARATE_JOB_EXPENSE") { treatment = "SEPARATE_JOB_EXPENSE" } }
+            }
+            item { OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Not") }) }
+            item { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+        } },
+        confirmButton = { Button(onClick = { val parsed = MoneyFormatter.parseKurus(amount); scope.launch {
+            runCatching {
+                require(parsed != null) { "Geçerli tutar gir." }
+                val iso = parseTurkishDate(date)
+                require(iso != null) { "Tarihi gg.aa.yyyy biçiminde gir." }
+                repository.addMaterial(jobId, selectedAgreementId.ifBlank { null }, name, parsed, iso, selectedAgreement?.scopeType, treatment.ifBlank { null }, note)
+            }.onSuccess { onSaved() }.onFailure { error = it.message }
+        } }) { Text("Malzemeyi kaydet") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+}
+
+@Composable
+private fun SelectableRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    androidx.compose.material3.Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = .12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.RadioButton(selected = selected, onClick = onClick)
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private fun parseTurkishDate(value: String): String? = runCatching {
+    LocalDate.parse(value.trim(), DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale("tr", "TR"))).format(DateTimeFormatter.ISO_DATE)
+}.getOrNull()
