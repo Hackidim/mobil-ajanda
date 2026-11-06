@@ -1,5 +1,6 @@
 package com.hackidim.mobilajanda.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -80,21 +81,25 @@ fun SettingsScreen(repository: AgendaRepository, padding: PaddingValues) {
             }
             item { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
             val filtered = categories.filter { it.name.contains(search, true) || (it.groupName?.contains(search, true) == true) }
-            itemsIndexed(filtered, key = { _, item -> item.id }) { index, category ->
+            itemsIndexed(filtered, key = { _, item -> item.id }) { _, category ->
+                fun moveCategory(delta: Int) {
+                    val ordered = categories.filter { it.isActive }.toMutableList()
+                    val currentIndex = ordered.indexOfFirst { it.id == category.id }
+                    val targetIndex = currentIndex + delta
+                    if (currentIndex >= 0 && targetIndex in ordered.indices) {
+                        val moved = ordered.removeAt(currentIndex)
+                        ordered.add(targetIndex, moved)
+                        scope.launch { repository.reorderCategories(ordered.map { it.id }) }
+                    }
+                }
                 CategorySettingRow(
                     category = category,
                     onEdit = { editing = category },
                     onFavorite = { scope.launch { repository.favoriteCategory(category.id, !category.isFavorite) } },
                     onArchive = { scope.launch { repository.archiveCategory(category.id) } },
                     onRestore = { scope.launch { repository.restoreCategory(category.id) } },
-                    onMoveUp = {
-                        val ordered = filtered.toMutableList()
-                        if (index > 0) { val item = ordered.removeAt(index); ordered.add(index - 1, item); scope.launch { repository.reorderCategories(ordered.map { it.id }) } }
-                    },
-                    onMoveDown = {
-                        val ordered = filtered.toMutableList()
-                        if (index < ordered.lastIndex) { val item = ordered.removeAt(index); ordered.add(index + 1, item); scope.launch { repository.reorderCategories(ordered.map { it.id }) } }
-                    },
+                    onMoveUp = { moveCategory(-1) },
+                    onMoveDown = { moveCategory(1) },
                     onMerge = { merging = category }
                 )
             }
@@ -116,6 +121,7 @@ fun SettingsScreen(repository: AgendaRepository, padding: PaddingValues) {
     } }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CategorySettingRow(
     category: WorkCategoryEntity,

@@ -166,6 +166,14 @@ private fun JobCard(job: JobEntity, onClick: () -> Unit) {
     }
 }
 
+private fun roleLabel(role: String) = when (role) {
+    "WORKER" -> "İşçi"
+    "SUBCONTRACTOR" -> "Taşeron"
+    "ELECTRICIAN" -> "Elektrikçi"
+    "PLASTERER" -> "Sıvacı"
+    else -> "Ekip üyesi"
+}
+
 private fun statusLabel(status: String) = when (status) {
     "ACTIVE" -> "Devam ediyor"
     "PLANNED" -> "Planlandı"
@@ -250,6 +258,7 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
     val paid by repository.dao.observeJobPaidTotal(jobId).collectAsStateWithLifecycle(initialValue = 0L)
     val categories by repository.dao.observeJobCategories(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val agreements by repository.dao.observeAgreements(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val assignments by repository.dao.observeJobAssignments(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val materials by repository.dao.observeMaterials(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     var dialog by remember { mutableStateOf("") }
     var selectedAgreement by remember { mutableStateOf<SubcontractAgreementEntity?>(null) }
@@ -289,11 +298,18 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
             items(payments, key = { it.id }) { payment ->
                 LedgerLine(payment.paymentDate, "Tahsilat", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note)
             }
+            item { SectionHeader("Şantiyedeki ekip", "+ Kişi ekle") { dialog = "assignment" } }
+            if (assignments.isEmpty()) item { Text("Henüz ekip üyesi atanmadı.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(assignments, key = { "assignment-${it.id}" }) { assignment ->
+                val person by repository.dao.observePerson(assignment.personId).collectAsState(initial = null)
+                LedgerLine(assignment.startDate ?: "", person?.name ?: "Kişi", roleLabel(assignment.assignmentRole), assignment.note)
+            }
             item { SectionHeader("Taşeron anlaşmaları", "+ Taşeron ekle") { dialog = "agreement" } }
             if (agreements.isEmpty()) item { Text("Bu işe henüz taşeron bağlanmadı.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(agreements, key = { it.id }) { agreement ->
                 val person by repository.dao.observePerson(agreement.personId).collectAsState(initial = null)
                 val contractorPayments by repository.dao.observeSubcontractorPaidTotal(agreement.id).collectAsState(initial = 0L)
+                val paymentEntries by repository.dao.observeSubcontractorPayments(agreement.id).collectAsStateWithLifecycle(initialValue = emptyList())
                 val deductions by repository.dao.observeMaterialDeductionTotal(agreement.id).collectAsState(initial = 0L)
                 ElevatedCard(shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -306,6 +322,9 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
                         }
                         Text("Anlaşma: ${MoneyFormatter.formatKurus(agreement.agreedAmountKurus, true)} · Ödeme: ${MoneyFormatter.formatKurus(contractorPayments, true)} · Mahsup: ${MoneyFormatter.formatKurus(deductions, true)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { selectedAgreement = agreement; dialog = "contractorPayment" }) { Text("Ödeme ekle") }
+                        paymentEntries.forEach { payment ->
+                            Text("${payment.paymentDate}  ·  ${MoneyFormatter.formatKurus(payment.amountKurus, true)}${payment.note?.let { "  ·  $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -319,6 +338,7 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
 
     when (dialog) {
         "jobPayment" -> SimpleMoneyDialog("Tahsilat ekle", "Tahsilat tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addJobPayment(jobId, date, amount, note) }; dialog = "" }
+        "assignment" -> AddAssignmentDialog(repository, jobId, people, onDismiss = { dialog = "" }) { dialog = "" }
         "agreement" -> AddAgreementDialog(repository, jobId, people, onDismiss = { dialog = "" }) { dialog = "" }
         "contractorPayment" -> selectedAgreement?.let { agreement -> SimpleMoneyDialog("Taşerona ödeme", "Ödeme tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addSubcontractorPayment(agreement.id, date, amount, note) }; dialog = "" } }
         "material" -> AddMaterialDialog(repository, jobId, agreements, people, onDismiss = { dialog = "" }) { dialog = "" }
@@ -398,6 +418,35 @@ private fun SimpleMoneyDialog(title: String, dateLabel: String, onDismiss: () ->
         confirmButton = { Button(onClick = { val value = MoneyFormatter.parseKurus(amount); if (value == null || value <= 0) error = "Geçerli bir tutar gir." else { val iso = parseTurkishDate(date); if (iso == null) error = "Tarihi gg.aa.yyyy biçiminde gir." else onSave(iso, value, note) } }) { Text("Kaydet") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
     )
+}
+
+@Composable
+private fun AddAssignmentDialog(repository: AgendaRepository, jobId: String, people: List<com.hackidim.mobilajanda.data.PersonEntity>, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    var selectedPerson by remember { mutableStateOf(people.firstOrNull()?.id.orEmpty()) }
+    var role by remember { mutableStateOf("WORKER") }
+    var newName by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Şantiyeye kişi ata") }, text = {
+        LazyColumn(modifier = Modifier.height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(people, key = { it.id }) { person ->
+                SelectableRow(person.name + if (person.isMe) " · Ben" else "", selectedPerson == person.id) { selectedPerson = person.id; newName = "" }
+            }
+            item { OutlinedTextField(newName, { newName = it; if (it.isNotBlank()) selectedPerson = "" }, Modifier.fillMaxWidth(), label = { Text("Listede yok mu? Yeni kişi ekle") }, singleLine = true) }
+            item { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("WORKER" to "İşçi", "SUBCONTRACTOR" to "Taşeron", "OTHER" to "Diğer").forEachIndexed { index, pair ->
+                    SegmentedButton(role == pair.first, { role = pair.first }, SegmentedButtonDefaults.itemShape(index, 3)) { Text(pair.second) }
+                }
+            } }
+            item { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+        }
+    }, confirmButton = { Button(onClick = { scope.launch {
+        runCatching {
+            val personId = if (newName.isNotBlank()) repository.addPerson(newName, roleType = role) else selectedPerson
+            require(personId.isNotBlank()) { "Bir kişi seç veya yeni kişi adı yaz." }
+            repository.assignPersonToJob(jobId, personId, role)
+        }.onSuccess(onSaved).onFailure { error = it.message }
+    } }) { Text("Ekle") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } })
 }
 
 @Composable

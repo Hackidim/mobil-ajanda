@@ -7,6 +7,13 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+data class WageAllocationLedgerRow(
+    val allocationId: String,
+    val wageLineId: String,
+    val paymentMode: String,
+    val allocatedAmountKurus: Long
+)
+
 @Dao
 interface AppDao {
     @Query("SELECT * FROM jobs ORDER BY CASE WHEN status = 'ACTIVE' THEN 0 WHEN status = 'PLANNED' THEN 1 ELSE 2 END, updatedAt DESC")
@@ -35,6 +42,9 @@ interface AppDao {
 
     @Query("SELECT * FROM persons WHERE isActive = 1 ORDER BY isMe DESC, name COLLATE NOCASE")
     fun observePersons(): Flow<List<PersonEntity>>
+
+    @Query("SELECT * FROM persons WHERE isActive = 1 ORDER BY isMe DESC, name COLLATE NOCASE")
+    suspend fun observePersonsSnapshot(): List<PersonEntity>
 
     @Query("SELECT * FROM persons WHERE id = :id")
     suspend fun getPerson(id: String): PersonEntity?
@@ -105,6 +115,15 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAgreement(agreement: SubcontractAgreementEntity)
 
+    @Query("SELECT * FROM job_person_assignments WHERE jobId = :jobId ORDER BY startDate, id")
+    fun observeJobAssignments(jobId: String): Flow<List<JobPersonAssignmentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertJobAssignment(assignment: JobPersonAssignmentEntity)
+
+    @Query("DELETE FROM job_person_assignments WHERE id = :assignmentId")
+    suspend fun deleteJobAssignment(assignmentId: String)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSubcontractorPayment(payment: SubcontractorPaymentEntity)
 
@@ -140,6 +159,87 @@ interface AppDao {
 
     @Query("SELECT * FROM employers WHERE isActive = 1 ORDER BY name COLLATE NOCASE")
     fun observeEmployers(): Flow<List<EmployerEntity>>
+
+    @Query("SELECT * FROM employers WHERE id = :id LIMIT 1")
+    fun observeEmployer(id: String): Flow<EmployerEntity?>
+
+    @Query("SELECT * FROM employers WHERE LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun findEmployerByName(name: String): EmployerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertDailyWageRecord(record: DailyWageRecordEntity)
+
+    @Query("SELECT * FROM daily_wage_records ORDER BY recordDate DESC, createdAt DESC")
+    fun observeWageRecords(): Flow<List<DailyWageRecordEntity>>
+
+    @Query("SELECT * FROM daily_wage_records WHERE id = :id LIMIT 1")
+    fun observeWageRecord(id: String): Flow<DailyWageRecordEntity?>
+
+    @Query("SELECT * FROM daily_wage_lines ORDER BY id")
+    fun observeAllWageLines(): Flow<List<DailyWageLineEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertDailyWageLine(line: DailyWageLineEntity)
+
+    @Query("SELECT * FROM daily_wage_lines WHERE recordId = :recordId ORDER BY id")
+    fun observeWageLines(recordId: String): Flow<List<DailyWageLineEntity>>
+
+    @Query("SELECT * FROM daily_wage_lines WHERE recordId = :recordId ORDER BY id")
+    suspend fun getWageLines(recordId: String): List<DailyWageLineEntity>
+
+    @Query("SELECT * FROM daily_wage_lines WHERE id = :lineId LIMIT 1")
+    suspend fun getWageLine(lineId: String): DailyWageLineEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertWageCategory(crossRef: DailyWageWorkCategoryCrossRef)
+
+    @Query("SELECT * FROM daily_wage_work_categories WHERE recordId = :recordId")
+    suspend fun getWageCategoryRefs(recordId: String): List<DailyWageWorkCategoryCrossRef>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWageCollection(collection: WageCollectionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWageCollectionAllocation(allocation: WageCollectionAllocationEntity)
+
+    @Query("SELECT * FROM wage_collections WHERE recordId = :recordId ORDER BY paymentDate DESC, id DESC")
+    fun observeWageCollections(recordId: String): Flow<List<WageCollectionEntity>>
+
+    @Query("SELECT * FROM wage_collection_allocations WHERE collectionId = :collectionId ORDER BY id")
+    fun observeWageAllocations(collectionId: String): Flow<List<WageCollectionAllocationEntity>>
+
+    @Query("SELECT a.id AS allocationId, a.wageLineId AS wageLineId, c.paymentMode AS paymentMode, a.allocatedAmountKurus AS allocatedAmountKurus FROM wage_collection_allocations a INNER JOIN wage_collections c ON c.id = a.collectionId WHERE c.recordId = :recordId")
+    fun observeWageAllocationsForRecord(recordId: String): Flow<List<WageAllocationLedgerRow>>
+
+    @Query("SELECT d.* FROM wage_distributions d INNER JOIN wage_collection_allocations a ON a.id = d.collectionAllocationId INNER JOIN wage_collections c ON c.id = a.collectionId WHERE c.recordId = :recordId")
+    fun observeWageDistributionsForRecord(recordId: String): Flow<List<WageDistributionEntity>>
+
+    @Query("SELECT p.* FROM daily_wage_cost_payments p INNER JOIN daily_wage_lines l ON l.id = p.wageLineId WHERE l.recordId = :recordId")
+    fun observeWageCostPaymentsForRecord(recordId: String): Flow<List<DailyWageCostPaymentEntity>>
+
+    @Query("SELECT COALESCE(SUM(allocatedAmountKurus), 0) FROM wage_collection_allocations WHERE wageLineId = :wageLineId")
+    suspend fun getWageCollectedForLine(wageLineId: String): Long
+
+    @Query("SELECT * FROM wage_collection_allocations WHERE id = :allocationId LIMIT 1")
+    suspend fun getWageAllocation(allocationId: String): WageCollectionAllocationEntity?
+
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM wage_distributions WHERE collectionAllocationId = :allocationId")
+    suspend fun getWageDistributedForAllocation(allocationId: String): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWageDistribution(distribution: WageDistributionEntity)
+
+    @Query("SELECT * FROM wage_distributions WHERE collectionAllocationId = :allocationId ORDER BY paymentDate DESC, id DESC")
+    fun observeWageDistributions(allocationId: String): Flow<List<WageDistributionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertDailyWageCostPayment(payment: DailyWageCostPaymentEntity)
+
+    @Query("SELECT * FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId ORDER BY paymentDate DESC, id DESC")
+    fun observeWageCostPayments(wageLineId: String): Flow<List<DailyWageCostPaymentEntity>>
+
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId")
+    suspend fun getWageCostPaidForLine(wageLineId: String): Long
 
     @Transaction
     suspend fun mergeCategory(sourceId: String, targetId: String) {

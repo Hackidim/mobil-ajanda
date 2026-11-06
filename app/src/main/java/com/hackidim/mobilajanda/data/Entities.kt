@@ -190,7 +190,14 @@ data class OtherExpenseEntity(
     val note: String? = null
 )
 
-@Entity(tableName = "daily_wage_records", indices = [Index("recordDate"), Index("employerId"), Index("jobId")])
+@Entity(
+    tableName = "daily_wage_records",
+    foreignKeys = [
+        ForeignKey(entity = EmployerEntity::class, parentColumns = ["id"], childColumns = ["employerId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(entity = JobEntity::class, parentColumns = ["id"], childColumns = ["jobId"], onDelete = ForeignKey.SET_NULL)
+    ],
+    indices = [Index("recordDate"), Index("employerId"), Index("jobId")]
+)
 data class DailyWageRecordEntity(
     @PrimaryKey val id: String,
     val direction: String,
@@ -217,6 +224,7 @@ data class DailyWageLineEntity(
     val dayFactorBps: Int,
     val dailyRateKurus: Long,
     val earnedAmountKurus: Long,
+    val isMeAtRecordTime: Boolean = false,
     val countsAsProjectCost: Boolean,
     val note: String? = null
 )

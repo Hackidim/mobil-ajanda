@@ -39,5 +39,16 @@ object Calculations {
         lines.filter { it.second }.sumOf { wageEarned(it.first, it.third) }
 
     fun distributionDebt(collectedForOthers: Iterable<Long>, distributionsPaid: Iterable<Long>): Long =
-        collectedForOthers.sum() - distributionsPaid.sum()
+        (collectedForOthers.sum() - distributionsPaid.sum()).coerceAtLeast(0)
+
+    fun employerOutstanding(earnedByLines: Iterable<Long>, allocationsReceived: Iterable<Long>): Long =
+        (earnedByLines.sum() - allocationsReceived.sum()).coerceAtLeast(0)
+
+    fun workerPayable(earnedKurus: Long, paymentsKurus: Iterable<Long>): Long =
+        (earnedKurus - paymentsKurus.sum()).coerceAtLeast(0)
+
+    fun projectLaborCost(lines: Iterable<Triple<Long, Boolean, Boolean>>): Long =
+        lines.filter { it.second && !it.third }.sumOf { it.first }
+
+    fun monthKey(isoDate: String): String = isoDate.take(7)
 }

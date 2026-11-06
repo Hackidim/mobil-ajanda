@@ -129,7 +129,18 @@ class AgendaRepository(private val db: AppDatabase) {
             (dao.findCustomerByName(label) ?: CustomerEntity(UUID.randomUUID().toString(), label).also { dao.insertCustomer(it) }).id
         }
         val id = UUID.randomUUID().toString()
-        dao.insertJob(JobEntity(id, name.trim(), customerId, address?.takeIf(String::isNotBlank), date, status, agreedAmountKurus, notes))
+        dao.insertJob(
+            JobEntity(
+                id = id,
+                name = name.trim(),
+                customerId = customerId,
+                address = address?.takeIf(String::isNotBlank),
+                startDate = date,
+                status = status,
+                agreedAmountKurus = agreedAmountKurus,
+                notes = notes?.ifBlank { null }
+            )
+        )
         categoryIds.distinct().forEach { dao.insertJobCategory(JobWorkCategoryCrossRef(id, it)) }
         id
     }

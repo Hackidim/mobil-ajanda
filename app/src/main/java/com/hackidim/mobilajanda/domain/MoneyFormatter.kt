@@ -5,7 +5,7 @@ import java.util.Locale
 
 /** Türkçe para biçimi. İç değer daima kuruş cinsinden Long olarak tutulur. */
 object MoneyFormatter {
-    private val tr = Locale("tr", "TR")
+    private val tr = Locale.forLanguageTag("tr-TR")
 
     fun formatKurus(kurus: Long, withCurrency: Boolean = false): String {
         val negative = kurus < 0
