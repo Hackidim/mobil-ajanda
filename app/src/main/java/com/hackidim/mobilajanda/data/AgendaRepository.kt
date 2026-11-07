@@ -121,6 +121,44 @@ class AgendaRepository(private val db: AppDatabase) {
         dao.insertDailyWageCostPayment(DailyWageCostPaymentEntity(UUID.randomUUID().toString(), wageLineId, date, amountKurus, note = note?.ifBlank { null }))
     }
 
+    suspend fun updateJobPayment(id: String, date: String, amountKurus: Long, note: String?) {
+        require(amountKurus > 0) { "Tahsilat tutarı sıfırdan büyük olmalıdır." }
+        dao.updateJobPayment(id, date, amountKurus, note?.ifBlank { null })
+    }
+
+    suspend fun voidJobPayment(id: String) = dao.voidJobPayment(id)
+
+    suspend fun updateSubcontractorPayment(id: String, date: String, amountKurus: Long, note: String?) {
+        require(amountKurus > 0) { "Ödeme tutarı sıfırdan büyük olmalıdır." }
+        dao.updateSubcontractorPayment(id, date, amountKurus, note?.ifBlank { null })
+    }
+
+    suspend fun voidSubcontractorPayment(id: String) = dao.voidSubcontractorPayment(id)
+
+    suspend fun updateMaterial(id: String, name: String, date: String, amountKurus: Long, note: String?) {
+        require(name.isNotBlank()) { "Malzeme adı zorunludur." }
+        require(amountKurus > 0) { "Malzeme tutarı sıfırdan büyük olmalıdır." }
+        dao.updateMaterial(id, name.trim(), amountKurus, date, note?.ifBlank { null })
+    }
+
+    suspend fun voidMaterial(id: String) = dao.voidMaterial(id)
+
+    suspend fun updateWageDistribution(id: String, date: String, amountKurus: Long, note: String?) {
+        require(amountKurus > 0) { "Dağıtım tutarı sıfırdan büyük olmalıdır." }
+        dao.updateWageDistribution(id, date, amountKurus, note?.ifBlank { null })
+    }
+
+    suspend fun voidWageDistribution(id: String) = db.withTransaction {
+        dao.voidWageDistribution(id)
+    }
+
+    suspend fun updateWageCostPayment(id: String, date: String, amountKurus: Long, note: String?) {
+        require(amountKurus > 0) { "Ödeme tutarı sıfırdan büyük olmalıdır." }
+        dao.updateWageCostPayment(id, date, amountKurus, note?.ifBlank { null })
+    }
+
+    suspend fun voidWageCostPayment(id: String) = dao.voidWageCostPayment(id)
+
     suspend fun addJob(
         name: String, customerName: String?, address: String?, date: String?, status: String,
         agreedAmountKurus: Long, notes: String?, categoryIds: List<String>

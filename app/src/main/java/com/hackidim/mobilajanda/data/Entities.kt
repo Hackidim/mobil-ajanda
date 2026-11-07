@@ -172,7 +172,8 @@ data class MaterialExpenseEntity(
     val purchaseDate: String,
     val accountingTreatment: String,
     val paidBy: String = "ME",
-    val note: String? = null
+    val note: String? = null,
+    val isVoid: Boolean = false
 )
 
 @Entity(
@@ -187,7 +188,8 @@ data class OtherExpenseEntity(
     val category: String,
     val description: String,
     val amountKurus: Long,
-    val note: String? = null
+    val note: String? = null,
+    val isVoid: Boolean = false
 )
 
 @Entity(
@@ -206,7 +208,8 @@ data class DailyWageRecordEntity(
     val jobId: String? = null,
     val workLocation: String,
     val notes: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val isVoid: Boolean = false
 )
 
 @Entity(
@@ -250,7 +253,8 @@ data class WageCollectionEntity(
     val paymentMode: String,
     val paymentDate: String,
     val totalAmountKurus: Long,
-    val note: String? = null
+    val note: String? = null,
+    val isVoid: Boolean = false
 )
 
 @Entity(
@@ -277,7 +281,8 @@ data class WageDistributionEntity(
     val collectionAllocationId: String,
     val paymentDate: String,
     val amountKurus: Long,
-    val note: String? = null
+    val note: String? = null,
+    val isVoid: Boolean = false
 )
 
 @Entity(
@@ -291,7 +296,8 @@ data class DailyWageCostPaymentEntity(
     val paymentDate: String,
     val amountKurus: Long,
     val method: String = "CASH",
-    val note: String? = null
+    val note: String? = null,
+    val isVoid: Boolean = false
 )
 
 @Entity(tableName = "app_settings")

@@ -139,16 +139,16 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMaterial(material: MaterialExpenseEntity)
 
-    @Query("SELECT * FROM material_expenses WHERE jobId = :jobId ORDER BY purchaseDate DESC")
+    @Query("SELECT * FROM material_expenses WHERE jobId = :jobId AND isVoid = 0 ORDER BY purchaseDate DESC")
     fun observeMaterials(jobId: String): Flow<List<MaterialExpenseEntity>>
 
-    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM material_expenses WHERE agreementId = :agreementId AND accountingTreatment = 'DEDUCT_FROM_SUBCONTRACT'")
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM material_expenses WHERE agreementId = :agreementId AND accountingTreatment = 'DEDUCT_FROM_SUBCONTRACT' AND isVoid = 0")
     fun observeMaterialDeductionTotal(agreementId: String): Flow<Long>
 
-    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM material_expenses WHERE jobId = :jobId AND accountingTreatment = 'SEPARATE_JOB_EXPENSE'")
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM material_expenses WHERE jobId = :jobId AND accountingTreatment = 'SEPARATE_JOB_EXPENSE' AND isVoid = 0")
     fun observeSeparateMaterialExpenseTotal(jobId: String): Flow<Long>
 
-    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM other_expenses WHERE jobId = :jobId")
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM other_expenses WHERE jobId = :jobId AND isVoid = 0")
     fun observeOtherExpenseTotal(jobId: String): Flow<Long>
 
     @Query("SELECT COALESCE(SUM(agreedAmountKurus), 0) FROM subcontract_agreements WHERE jobId = :jobId AND status != 'CANCELLED'")
@@ -172,7 +172,7 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertDailyWageRecord(record: DailyWageRecordEntity)
 
-    @Query("SELECT * FROM daily_wage_records ORDER BY recordDate DESC, createdAt DESC")
+    @Query("SELECT * FROM daily_wage_records WHERE isVoid = 0 ORDER BY recordDate DESC, createdAt DESC")
     fun observeWageRecords(): Flow<List<DailyWageRecordEntity>>
 
     @Query("SELECT * FROM daily_wage_records WHERE id = :id LIMIT 1")
@@ -205,44 +205,92 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertWageCollectionAllocation(allocation: WageCollectionAllocationEntity)
 
-    @Query("SELECT * FROM wage_collections WHERE recordId = :recordId ORDER BY paymentDate DESC, id DESC")
+    @Query("SELECT * FROM wage_collections WHERE recordId = :recordId AND isVoid = 0 ORDER BY paymentDate DESC, id DESC")
     fun observeWageCollections(recordId: String): Flow<List<WageCollectionEntity>>
 
-    @Query("SELECT * FROM wage_collection_allocations WHERE collectionId = :collectionId ORDER BY id")
+    @Query("SELECT * FROM wage_collection_allocations WHERE collectionId = :collectionId AND collectionId IN (SELECT id FROM wage_collections WHERE isVoid = 0) ORDER BY id")
     fun observeWageAllocations(collectionId: String): Flow<List<WageCollectionAllocationEntity>>
 
-    @Query("SELECT a.id AS allocationId, a.wageLineId AS wageLineId, c.paymentMode AS paymentMode, a.allocatedAmountKurus AS allocatedAmountKurus FROM wage_collection_allocations a INNER JOIN wage_collections c ON c.id = a.collectionId WHERE c.recordId = :recordId")
+    @Query("SELECT a.id AS allocationId, a.wageLineId AS wageLineId, c.paymentMode AS paymentMode, a.allocatedAmountKurus AS allocatedAmountKurus FROM wage_collection_allocations a INNER JOIN wage_collections c ON c.id = a.collectionId WHERE c.recordId = :recordId AND c.isVoid = 0")
     fun observeWageAllocationsForRecord(recordId: String): Flow<List<WageAllocationLedgerRow>>
 
-    @Query("SELECT d.* FROM wage_distributions d INNER JOIN wage_collection_allocations a ON a.id = d.collectionAllocationId INNER JOIN wage_collections c ON c.id = a.collectionId WHERE c.recordId = :recordId")
+    @Query("SELECT d.* FROM wage_distributions d INNER JOIN wage_collection_allocations a ON a.id = d.collectionAllocationId INNER JOIN wage_collections c ON c.id = a.collectionId WHERE c.recordId = :recordId AND c.isVoid = 0 AND d.isVoid = 0")
     fun observeWageDistributionsForRecord(recordId: String): Flow<List<WageDistributionEntity>>
 
-    @Query("SELECT p.* FROM daily_wage_cost_payments p INNER JOIN daily_wage_lines l ON l.id = p.wageLineId WHERE l.recordId = :recordId")
+    @Query("SELECT p.* FROM daily_wage_cost_payments p INNER JOIN daily_wage_lines l ON l.id = p.wageLineId WHERE l.recordId = :recordId AND p.isVoid = 0")
     fun observeWageCostPaymentsForRecord(recordId: String): Flow<List<DailyWageCostPaymentEntity>>
 
-    @Query("SELECT COALESCE(SUM(allocatedAmountKurus), 0) FROM wage_collection_allocations WHERE wageLineId = :wageLineId")
+    @Query("SELECT COALESCE(SUM(a.allocatedAmountKurus), 0) FROM wage_collection_allocations a INNER JOIN wage_collections c ON c.id = a.collectionId WHERE a.wageLineId = :wageLineId AND c.isVoid = 0")
     suspend fun getWageCollectedForLine(wageLineId: String): Long
 
     @Query("SELECT * FROM wage_collection_allocations WHERE id = :allocationId LIMIT 1")
     suspend fun getWageAllocation(allocationId: String): WageCollectionAllocationEntity?
 
-    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM wage_distributions WHERE collectionAllocationId = :allocationId")
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM wage_distributions WHERE collectionAllocationId = :allocationId AND isVoid = 0")
     suspend fun getWageDistributedForAllocation(allocationId: String): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertWageDistribution(distribution: WageDistributionEntity)
 
-    @Query("SELECT * FROM wage_distributions WHERE collectionAllocationId = :allocationId ORDER BY paymentDate DESC, id DESC")
+    @Query("SELECT * FROM wage_distributions WHERE collectionAllocationId = :allocationId AND isVoid = 0 ORDER BY paymentDate DESC, id DESC")
     fun observeWageDistributions(allocationId: String): Flow<List<WageDistributionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertDailyWageCostPayment(payment: DailyWageCostPaymentEntity)
 
-    @Query("SELECT * FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId ORDER BY paymentDate DESC, id DESC")
+    @Query("SELECT * FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId AND isVoid = 0 ORDER BY paymentDate DESC, id DESC")
     fun observeWageCostPayments(wageLineId: String): Flow<List<DailyWageCostPaymentEntity>>
 
-    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId")
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId AND isVoid = 0")
     suspend fun getWageCostPaidForLine(wageLineId: String): Long
+
+    @Query("UPDATE job_payments SET paymentDate = :date, amountKurus = :amount, note = :note WHERE id = :id")
+    suspend fun updateJobPayment(id: String, date: String, amount: Long, note: String?)
+
+    @Query("UPDATE job_payments SET isVoid = 1 WHERE id = :id")
+    suspend fun voidJobPayment(id: String)
+
+    @Query("UPDATE subcontractor_payments SET paymentDate = :date, amountKurus = :amount, note = :note WHERE id = :id")
+    suspend fun updateSubcontractorPayment(id: String, date: String, amount: Long, note: String?)
+
+    @Query("UPDATE subcontractor_payments SET isVoid = 1 WHERE id = :id")
+    suspend fun voidSubcontractorPayment(id: String)
+
+    @Query("UPDATE material_expenses SET itemName = :name, amountKurus = :amount, purchaseDate = :date, note = :note WHERE id = :id")
+    suspend fun updateMaterial(id: String, name: String, amount: Long, date: String, note: String?)
+
+    @Query("UPDATE material_expenses SET isVoid = 1 WHERE id = :id")
+    suspend fun voidMaterial(id: String)
+
+    @Query("UPDATE wage_collections SET paymentDate = :date, totalAmountKurus = :amount, note = :note WHERE id = :id")
+    suspend fun updateWageCollection(id: String, date: String, amount: Long, note: String?)
+
+    @Query("UPDATE wage_collections SET isVoid = 1 WHERE id = :id")
+    suspend fun voidWageCollection(id: String)
+
+    @Query("UPDATE wage_distributions SET paymentDate = :date, amountKurus = :amount, note = :note WHERE id = :id")
+    suspend fun updateWageDistribution(id: String, date: String, amount: Long, note: String?)
+
+    @Query("UPDATE wage_distributions SET isVoid = 1 WHERE id = :id")
+    suspend fun voidWageDistribution(id: String)
+
+    @Query("UPDATE daily_wage_cost_payments SET paymentDate = :date, amountKurus = :amount, note = :note WHERE id = :id")
+    suspend fun updateWageCostPayment(id: String, date: String, amount: Long, note: String?)
+
+    @Query("UPDATE daily_wage_cost_payments SET isVoid = 1 WHERE id = :id")
+    suspend fun voidWageCostPayment(id: String)
+
+    @Query("SELECT * FROM material_expenses WHERE isVoid = 1 ORDER BY purchaseDate DESC")
+    fun observeVoidedMaterials(): Flow<List<MaterialExpenseEntity>>
+
+    @Query("UPDATE material_expenses SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreMaterial(id: String)
+
+    @Query("SELECT * FROM daily_wage_records WHERE isVoid = 1 ORDER BY recordDate DESC")
+    fun observeVoidedWageRecords(): Flow<List<DailyWageRecordEntity>>
+
+    @Query("UPDATE daily_wage_records SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreWageRecord(id: String)
 
     @Transaction
     suspend fun mergeCategory(sourceId: String, targetId: String) {
