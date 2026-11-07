@@ -1,9 +1,15 @@
 package com.hackidim.mobilajanda.data
 
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
 import androidx.room.withTransaction
 import com.hackidim.mobilajanda.domain.Calculations
 import com.hackidim.mobilajanda.domain.MoneyFormatter
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 data class WageLineDraftInput(
     val personId: String,
@@ -15,6 +21,46 @@ data class WageLineDraftInput(
 
 class AgendaRepository(private val db: AppDatabase) {
     val dao = db.dao()
+
+
+    suspend fun createDatabaseBackup(context: Context, destination: Uri) = withContext(Dispatchers.IO) {
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
+            if (cursor.moveToFirst() && cursor.getInt(0) != 0) error("Veritabanı yedekleme için hazırlanamadı.")
+        }
+        val source = context.getDatabasePath("mobil_ajanda.db")
+        require(source.exists()) { "Veritabanı dosyası bulunamadı." }
+        context.contentResolver.openOutputStream(destination, "wt")?.use { output ->
+            source.inputStream().use { input -> input.copyTo(output) }
+        } ?: error("Seçilen yedek konumu açılamadı.")
+    }
+
+    suspend fun restoreDatabaseBackup(context: Context, sourceUri: Uri) = withContext(Dispatchers.IO) {
+        val staging = File(context.cacheDir, "mobil-ajanda-restore.tmp")
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            staging.outputStream().use { output -> input.copyTo(output) }
+        } ?: error("Yedek dosyası okunamadı.")
+        require(staging.length() > 0L) { "Yedek dosyası boş." }
+
+        val checkDb = SQLiteDatabase.openDatabase(staging.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            val integrity = checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else "no result"
+            }
+            require(integrity == "ok") { "Yedek dosyası sağlam değil; mevcut veriler korunuyor." }
+            require(checkDb.version in 1..2) { "Bu yedek dosyasının veritabanı sürümü desteklenmiyor." }
+        } finally {
+            checkDb.close()
+        }
+
+        // The caller restarts the process after this returns; Room is intentionally closed
+        // before the database file is replaced to prevent stale connections and WAL replay.
+        db.close()
+        val target = context.getDatabasePath("mobil_ajanda.db")
+        File(target.absolutePath + "-wal").delete()
+        File(target.absolutePath + "-shm").delete()
+        staging.copyTo(target, overwrite = true)
+        staging.delete()
+    }
 
     suspend fun seedDefaults() = db.withTransaction {
         val defaults = listOf(
