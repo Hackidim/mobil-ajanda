@@ -445,7 +445,7 @@ private fun AddAssignmentDialog(repository: AgendaRepository, jobId: String, peo
             val personId = if (newName.isNotBlank()) repository.addPerson(newName, roleType = role) else selectedPerson
             require(personId.isNotBlank()) { "Bir kişi seç veya yeni kişi adı yaz." }
             repository.assignPersonToJob(jobId, personId, role)
-        }.onSuccess(onSaved).onFailure { error = it.message }
+        }.onSuccess { onSaved() }.onFailure { error = it.message }
     } }) { Text("Ekle") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } })
 }
 
