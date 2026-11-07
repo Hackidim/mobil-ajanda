@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,8 +29,10 @@ import com.hackidim.mobilajanda.ui.screens.JobDetailScreen
 import com.hackidim.mobilajanda.ui.screens.JobFormScreen
 import com.hackidim.mobilajanda.ui.screens.JobsScreen
 import com.hackidim.mobilajanda.ui.screens.SettingsScreen
+import com.hackidim.mobilajanda.ui.screens.WagesScreen
+import com.hackidim.mobilajanda.ui.screens.ReportsScreen
 
-private enum class MainDestination { HOME, JOBS, REPORTS, SETTINGS, JOB_FORM, JOB_DETAIL }
+private enum class MainDestination { HOME, JOBS, WAGES, REPORTS, SETTINGS, JOB_FORM, JOB_DETAIL }
 
 @Composable
 fun MobilAjandaRoot(repository: AgendaRepository) {
@@ -37,7 +40,7 @@ fun MobilAjandaRoot(repository: AgendaRepository) {
     var selectedJobId by remember { mutableStateOf<String?>(null) }
     var returnDestination by remember { mutableStateOf(MainDestination.JOBS) }
 
-    val showBottomBar = destination in setOf(MainDestination.HOME, MainDestination.JOBS, MainDestination.REPORTS, MainDestination.SETTINGS)
+    val showBottomBar = destination in setOf(MainDestination.HOME, MainDestination.JOBS, MainDestination.WAGES, MainDestination.REPORTS, MainDestination.SETTINGS)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -52,6 +55,11 @@ fun MobilAjandaRoot(repository: AgendaRepository) {
                         selected = destination == MainDestination.JOBS,
                         onClick = { destination = MainDestination.JOBS },
                         icon = { Icon(Icons.Default.Work, contentDescription = null) }, label = { Text("İşler") }
+                    )
+                    NavigationBarItem(
+                        selected = destination == MainDestination.WAGES,
+                        onClick = { destination = MainDestination.WAGES },
+                        icon = { Icon(Icons.Default.Groups, contentDescription = null) }, label = { Text("Yevmiye") }
                     )
                     NavigationBarItem(
                         selected = destination == MainDestination.REPORTS,
@@ -75,7 +83,8 @@ fun MobilAjandaRoot(repository: AgendaRepository) {
             when (current) {
                 MainDestination.HOME -> DashboardScreen(repository, padding) { id -> selectedJobId = id; destination = MainDestination.JOB_DETAIL }
                 MainDestination.JOBS -> JobsScreen(repository, padding, onCreate = { returnDestination = MainDestination.JOBS; destination = MainDestination.JOB_FORM }, onOpen = { id -> selectedJobId = id; destination = MainDestination.JOB_DETAIL })
-                MainDestination.REPORTS -> DashboardScreen(repository, padding, isReports = true) { id -> selectedJobId = id; destination = MainDestination.JOB_DETAIL }
+                MainDestination.REPORTS -> ReportsScreen(repository, padding)
+                MainDestination.WAGES -> WagesScreen(repository, padding)
                 MainDestination.SETTINGS -> SettingsScreen(repository, padding)
                 MainDestination.JOB_FORM -> JobFormScreen(repository, padding, onBack = { destination = returnDestination }, onSaved = { id -> selectedJobId = id; destination = MainDestination.JOB_DETAIL })
                 MainDestination.JOB_DETAIL -> {
