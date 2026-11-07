@@ -78,6 +78,13 @@ fun SettingsScreen(
     onPinRemove: (String) -> Boolean
 ) {
     val categories by repository.dao.observeAllCategories().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedJobPayments by repository.dao.observeVoidedJobPayments().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedContractorPayments by repository.dao.observeVoidedSubcontractorPayments().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedMaterials by repository.dao.observeVoidedMaterials().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedWageRecords by repository.dao.observeVoidedWageRecords().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedWageCollections by repository.dao.observeVoidedWageCollections().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedWageDistributions by repository.dao.observeVoidedWageDistributions().collectAsStateWithLifecycle(initialValue = emptyList())
+    val voidedWageCostPayments by repository.dao.observeVoidedWageCostPayments().collectAsStateWithLifecycle(initialValue = emptyList())
     var showAdd by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<WorkCategoryEntity?>(null) }
     var merging by remember { mutableStateOf<WorkCategoryEntity?>(null) }
@@ -124,6 +131,49 @@ fun SettingsScreen(
                     Text(if (pinEnabled) "PIN kilidini yönet" else "PIN kilidi oluştur")
                 }
                 utilityMessage?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+            }
+            item {
+                Divider(Modifier.padding(vertical = 10.dp))
+                Text("İptal edilen kayıtlar", style = MaterialTheme.typography.titleLarge)
+                Text("Bir hareketi yanlışlıkla iptal ettiysen buradan geri yükleyebilirsin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (voidedJobPayments.isEmpty() && voidedContractorPayments.isEmpty() && voidedMaterials.isEmpty() && voidedWageRecords.isEmpty() && voidedWageCollections.isEmpty() && voidedWageDistributions.isEmpty() && voidedWageCostPayments.isEmpty()) {
+                item { Text("İptal edilen kayıt yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            itemsIndexed(voidedJobPayments, key = { _, p -> "job-" + p.id }) { _, p ->
+                RestoreRow("İş tahsilatı · " + p.paymentDate + " · " + p.amountKurus / 100.0 + " ₺") {
+                    scope.launch { repository.restoreJobPayment(p.id) }
+                }
+            }
+            itemsIndexed(voidedContractorPayments, key = { _, p -> "contractor-" + p.id }) { _, p ->
+                RestoreRow("Taşeron ödemesi · " + p.paymentDate + " · " + p.amountKurus / 100.0 + " ₺") {
+                    scope.launch { repository.restoreSubcontractorPayment(p.id) }
+                }
+            }
+            itemsIndexed(voidedMaterials, key = { _, p -> "material-" + p.id }) { _, p ->
+                RestoreRow("Malzeme · " + p.itemName + " · " + p.amountKurus / 100.0 + " ₺") {
+                    scope.launch { repository.restoreMaterial(p.id) }
+                }
+            }
+            itemsIndexed(voidedWageRecords, key = { _, p -> "wage-record-" + p.id }) { _, p ->
+                RestoreRow("Yevmiye kaydı · " + p.recordDate + " · " + p.workLocation) {
+                    scope.launch { repository.restoreWageRecord(p.id) }
+                }
+            }
+            itemsIndexed(voidedWageCollections, key = { _, p -> "wage-collection-" + p.id }) { _, p ->
+                RestoreRow("Yevmiye tahsilatı · " + p.paymentDate + " · " + p.totalAmountKurus / 100.0 + " ₺") {
+                    scope.launch { repository.restoreWageCollection(p.id) }
+                }
+            }
+            itemsIndexed(voidedWageDistributions, key = { _, p -> "wage-dist-" + p.id }) { _, p ->
+                RestoreRow("Yevmiye dağıtımı · " + p.paymentDate + " · " + p.amountKurus / 100.0 + " ₺") {
+                    scope.launch { repository.restoreWageDistribution(p.id) }
+                }
+            }
+            itemsIndexed(voidedWageCostPayments, key = { _, p -> "wage-cost-" + p.id }) { _, p ->
+                RestoreRow("İşçi ödemesi · " + p.paymentDate + " · " + p.amountKurus / 100.0 + " ₺") {
+                    scope.launch { repository.restoreWageCostPayment(p.id) }
+                }
             }
             item { Text("İş Kalemleri", style = MaterialTheme.typography.titleLarge) }
             item { Text("Hiçbir kalem kilitli değildir. Kullanılmış kalemler silinmez; arşive alınır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -326,4 +376,14 @@ private fun PinSettingsDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
     )
+}
+
+@Composable
+private fun RestoreRow(label: String, onRestore: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onRestore) { Text("Geri yükle") }
+        }
+    }
 }

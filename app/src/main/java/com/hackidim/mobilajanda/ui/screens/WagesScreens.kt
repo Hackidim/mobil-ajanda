@@ -276,6 +276,9 @@ private fun WageRecordDetailScreen(repository: AgendaRepository, recordId: Strin
     var collectionDialog by remember { mutableStateOf(false) }
     var paymentLine by remember { mutableStateOf<DailyWageLineEntity?>(null) }
     var distributionAllocation by remember { mutableStateOf<WageAllocationLedgerRow?>(null) }
+    var editMoneyTarget by remember { mutableStateOf<Pair<String, Any>?>(null) }
+    var deleteMoneyTarget by remember { mutableStateOf<Pair<String, Any>?>(null) }
+    var wageMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     Scaffold(modifier = Modifier.padding(padding), topBar = {
@@ -314,7 +317,16 @@ private fun WageRecordDetailScreen(repository: AgendaRepository, recordId: Strin
                                 Text("İşçiye ödenen: " + MoneyFormatter.formatKurus(paidCost, true))
                                 Text("İşçiye kalan: " + MoneyFormatter.formatKurus((line.earnedAmountKurus - paidCost).coerceAtLeast(0), true))
                             }
-                            if (record!!.direction == "EXPENSE" && line.countsAsProjectCost) TextButton(onClick = { paymentLine = line }) { Text("İşçiye ödeme ekle") }
+                            if (record!!.direction == "EXPENSE" && line.countsAsProjectCost) {
+                                TextButton(onClick = { paymentLine = line }) { Text("İşçiye ödeme ekle") }
+                                costPayments.filter { it.wageLineId == line.id }.forEach { payment ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(payment.paymentDate + " · " + MoneyFormatter.formatKurus(payment.amountKurus, true), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                        TextButton(onClick = { editMoneyTarget = "COST" to payment }) { Text("Düzenle") }
+                                        TextButton(onClick = { deleteMoneyTarget = "COST" to payment }) { Text("Sil") }
+                                    }
+                                }
+                            }
                             line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
@@ -331,6 +343,13 @@ private fun WageRecordDetailScreen(repository: AgendaRepository, recordId: Strin
                                 Text("Dağıtılan: " + MoneyFormatter.formatKurus(distributed, true))
                                 Text("Dağıtılacak: " + MoneyFormatter.formatKurus(remaining, true), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                 if (remaining > 0) TextButton(onClick = { distributionAllocation = allocation }) { Text("Ödeme / dağıtım yap") }
+                                distributions.filter { it.collectionAllocationId == allocation.allocationId }.forEach { distribution ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(distribution.paymentDate + " · " + MoneyFormatter.formatKurus(distribution.amountKurus, true), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                        TextButton(onClick = { editMoneyTarget = "DISTRIBUTION" to distribution }) { Text("Düzenle") }
+                                        TextButton(onClick = { deleteMoneyTarget = "DISTRIBUTION" to distribution }) { Text("Sil") }
+                                    }
+                                }
                             }
                         }
                     }
@@ -347,9 +366,52 @@ private fun WageRecordDetailScreen(repository: AgendaRepository, recordId: Strin
     }
     distributionAllocation?.let { allocation ->
         WageMoneyDialog("Kişiye dağıtım", onDismiss = { distributionAllocation = null }) { date, amount, note ->
-            scope.launch { runCatching { repository.distributeIncomeAllocation(allocation.allocationId, date, amount, note) } }
+            scope.launch { runCatching { repository.distributeIncomeAllocation(allocation.allocationId, date, amount, note) }.onFailure { wageMessage = it.message } }
             distributionAllocation = null
         }
+    }
+    editMoneyTarget?.let { entry ->
+        val type = entry.first
+        val value = entry.second
+        val date = when (value) { is WageDistributionEntity -> value.paymentDate; is DailyWageCostPaymentEntity -> value.paymentDate; else -> "" }
+        val amount = when (value) { is WageDistributionEntity -> value.amountKurus; is DailyWageCostPaymentEntity -> value.amountKurus; else -> 0L }
+        val note = when (value) { is WageDistributionEntity -> value.note; is DailyWageCostPaymentEntity -> value.note; else -> null }
+        WageMoneyEditDialog(formatWageIsoDate(date), MoneyFormatter.formatKurus(amount), note.orEmpty(), onDismiss = { editMoneyTarget = null }) { iso, kurus, newNote ->
+            scope.launch {
+                runCatching {
+                    when (type) {
+                        "DISTRIBUTION" -> repository.updateWageDistribution((value as WageDistributionEntity).id, iso, kurus, newNote)
+                        "COST" -> repository.updateWageCostPayment((value as DailyWageCostPaymentEntity).id, iso, kurus, newNote)
+                    }
+                }.onSuccess { wageMessage = "Kayıt güncellendi." }.onFailure { wageMessage = it.message }
+            }
+            editMoneyTarget = null
+        }
+    }
+    deleteMoneyTarget?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { deleteMoneyTarget = null },
+            title = { Text("Ödemeyi iptal et?") },
+            text = { Text("Bu ödeme ilgili bakiyelerden ve raporlardan çıkarılacak. İptal edilen kayıtlardan geri yükleyebilirsin.") },
+            confirmButton = {
+                Button(onClick = {
+                    val value = entry.second
+                    scope.launch {
+                        runCatching {
+                            when (entry.first) {
+                                "DISTRIBUTION" -> repository.voidWageDistribution((value as WageDistributionEntity).id)
+                                "COST" -> repository.voidWageCostPayment((value as DailyWageCostPaymentEntity).id)
+                            }
+                        }.onSuccess { wageMessage = "Kayıt iptal edildi." }.onFailure { wageMessage = it.message }
+                    }
+                    deleteMoneyTarget = null
+                }) { Text("İptal et") }
+            },
+            dismissButton = { TextButton(onClick = { deleteMoneyTarget = null }) { Text("Vazgeç") } }
+        )
+    }
+    wageMessage?.let { message ->
+        AlertDialog(onDismissRequest = { wageMessage = null }, title = { Text("Bilgi") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { wageMessage = null }) { Text("Tamam") } })
     }
 }
 
@@ -442,3 +504,37 @@ private fun WageMoneyDialog(title: String, onDismiss: () -> Unit, onSave: (Strin
 private fun parseWageDate(value: String): String? = runCatching {
     LocalDate.parse(value.trim(), DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale("tr", "TR"))).format(DateTimeFormatter.ISO_DATE)
 }.getOrNull()
+
+@Composable
+private fun WageMoneyEditDialog(initialDate: String, initialAmount: String, initialNote: String, onDismiss: () -> Unit, onSave: (String, Long, String?) -> Unit) {
+    var date by remember { mutableStateOf(initialDate) }
+    var amount by remember { mutableStateOf(initialAmount) }
+    var note by remember { mutableStateOf(initialNote) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ödemeyi düzenle") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Tarih (gg.aa.yyyy)") })
+                MoneyField(amount, { amount = it }, Modifier.fillMaxWidth())
+                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Not") })
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val iso = parseWageDate(date)
+                val value = MoneyFormatter.parseKurus(amount)
+                if (iso == null) error = "Tarihi kontrol et."
+                else if (value == null || value <= 0) error = "Geçerli tutar gir."
+                else onSave(iso, value, note.ifBlank { null })
+            }) { Text("Kaydet") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+}
+
+private fun formatWageIsoDate(value: String): String = runCatching {
+    LocalDate.parse(value).format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale("tr", "TR")))
+}.getOrDefault(value)

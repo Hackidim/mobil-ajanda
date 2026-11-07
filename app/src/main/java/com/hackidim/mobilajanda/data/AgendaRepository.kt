@@ -189,8 +189,13 @@ class AgendaRepository(private val db: AppDatabase) {
 
     suspend fun voidMaterial(id: String) = dao.voidMaterial(id)
 
-    suspend fun updateWageDistribution(id: String, date: String, amountKurus: Long, note: String?) {
+    suspend fun updateWageDistribution(id: String, date: String, amountKurus: Long, note: String?) = db.withTransaction {
         require(amountKurus > 0) { "Dağıtım tutarı sıfırdan büyük olmalıdır." }
+        val distribution = dao.getWageDistribution(id) ?: error("Dağıtım kaydı bulunamadı.")
+        require(!distribution.isVoid) { "İptal edilen kayıt geri yüklenmeden düzenlenemez." }
+        val allocation = dao.getWageAllocation(distribution.collectionAllocationId) ?: error("Tahsilat kaydı bulunamadı.")
+        val otherDistributed = dao.getOtherWageDistributedForAllocation(allocation.id, id)
+        require(amountKurus <= allocation.allocatedAmountKurus - otherDistributed) { "Dağıtım, toplanan tutarı aşamaz." }
         dao.updateWageDistribution(id, date, amountKurus, note?.ifBlank { null })
     }
 
@@ -198,12 +203,28 @@ class AgendaRepository(private val db: AppDatabase) {
         dao.voidWageDistribution(id)
     }
 
-    suspend fun updateWageCostPayment(id: String, date: String, amountKurus: Long, note: String?) {
+    suspend fun updateWageCostPayment(id: String, date: String, amountKurus: Long, note: String?) = db.withTransaction {
         require(amountKurus > 0) { "Ödeme tutarı sıfırdan büyük olmalıdır." }
+        val payment = dao.getWageCostPayment(id) ?: error("İşçi ödeme kaydı bulunamadı.")
+        require(!payment.isVoid) { "İptal edilen kayıt geri yüklenmeden düzenlenemez." }
+        val line = dao.getWageLine(payment.wageLineId) ?: error("Yevmiye satırı bulunamadı.")
+        val otherPaid = dao.getOtherWageCostPaidForLine(line.id, id)
+        require(amountKurus <= line.earnedAmountKurus - otherPaid) { "Ödeme, kişinin hak edişini aşamaz." }
         dao.updateWageCostPayment(id, date, amountKurus, note?.ifBlank { null })
     }
 
     suspend fun voidWageCostPayment(id: String) = dao.voidWageCostPayment(id)
+
+
+    suspend fun restoreJobPayment(id: String) = dao.restoreJobPayment(id)
+    suspend fun restoreSubcontractorPayment(id: String) = dao.restoreSubcontractorPayment(id)
+    suspend fun restoreMaterial(id: String) = dao.restoreMaterial(id)
+    suspend fun restoreWageRecord(id: String) = db.withTransaction {
+        dao.restoreWageRecord(id)
+    }
+    suspend fun restoreWageCollection(id: String) = dao.restoreWageCollection(id)
+    suspend fun restoreWageDistribution(id: String) = dao.restoreWageDistribution(id)
+    suspend fun restoreWageCostPayment(id: String) = dao.restoreWageCostPayment(id)
 
     suspend fun addJob(
         name: String, customerName: String?, address: String?, date: String?, status: String,

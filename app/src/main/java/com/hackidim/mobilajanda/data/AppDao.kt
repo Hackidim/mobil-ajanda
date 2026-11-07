@@ -280,6 +280,49 @@ interface AppDao {
     @Query("UPDATE daily_wage_cost_payments SET isVoid = 1 WHERE id = :id")
     suspend fun voidWageCostPayment(id: String)
 
+
+    @Query("SELECT * FROM job_payments WHERE isVoid = 1 ORDER BY paymentDate DESC")
+    fun observeVoidedJobPayments(): Flow<List<JobPaymentEntity>>
+
+    @Query("UPDATE job_payments SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreJobPayment(id: String)
+
+    @Query("SELECT * FROM subcontractor_payments WHERE isVoid = 1 ORDER BY paymentDate DESC")
+    fun observeVoidedSubcontractorPayments(): Flow<List<SubcontractorPaymentEntity>>
+
+    @Query("UPDATE subcontractor_payments SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreSubcontractorPayment(id: String)
+
+    @Query("SELECT * FROM wage_collections WHERE isVoid = 1 ORDER BY paymentDate DESC")
+    fun observeVoidedWageCollections(): Flow<List<WageCollectionEntity>>
+
+    @Query("UPDATE wage_collections SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreWageCollection(id: String)
+
+    @Query("SELECT * FROM wage_distributions WHERE isVoid = 1 ORDER BY paymentDate DESC")
+    fun observeVoidedWageDistributions(): Flow<List<WageDistributionEntity>>
+
+    @Query("UPDATE wage_distributions SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreWageDistribution(id: String)
+
+    @Query("SELECT * FROM daily_wage_cost_payments WHERE isVoid = 1 ORDER BY paymentDate DESC")
+    fun observeVoidedWageCostPayments(): Flow<List<DailyWageCostPaymentEntity>>
+
+    @Query("UPDATE daily_wage_cost_payments SET isVoid = 0 WHERE id = :id")
+    suspend fun restoreWageCostPayment(id: String)
+
+    @Query("SELECT * FROM wage_distributions WHERE id = :id LIMIT 1")
+    suspend fun getWageDistribution(id: String): WageDistributionEntity?
+
+    @Query("SELECT * FROM daily_wage_cost_payments WHERE id = :id LIMIT 1")
+    suspend fun getWageCostPayment(id: String): DailyWageCostPaymentEntity?
+
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM wage_distributions WHERE collectionAllocationId = :allocationId AND isVoid = 0 AND id != :excludedId")
+    suspend fun getOtherWageDistributedForAllocation(allocationId: String, excludedId: String): Long
+
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM daily_wage_cost_payments WHERE wageLineId = :wageLineId AND isVoid = 0 AND id != :excludedId")
+    suspend fun getOtherWageCostPaidForLine(wageLineId: String, excludedId: String): Long
+
     @Query("SELECT * FROM material_expenses WHERE isVoid = 1 ORDER BY purchaseDate DESC")
     fun observeVoidedMaterials(): Flow<List<MaterialExpenseEntity>>
 
