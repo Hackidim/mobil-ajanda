@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.SouthEast
@@ -266,6 +268,9 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
     val materials by repository.dao.observeMaterials(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     var dialog by remember { mutableStateOf("") }
     var selectedAgreement by remember { mutableStateOf<SubcontractAgreementEntity?>(null) }
+    var editTarget by remember { mutableStateOf<LedgerEditEntry?>(null) }
+    var deleteTarget by remember { mutableStateOf<LedgerEditEntry?>(null) }
+    var ledgerError by remember { mutableStateOf<String?>(null) }
     val people by repository.dao.observePersons().collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
 
@@ -300,7 +305,9 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
             }
             if (payments.isEmpty()) item { Text("Henüz tahsilat yok.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(payments, key = { it.id }) { payment ->
-                LedgerLine(payment.paymentDate, "Tahsilat", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note)
+                EditableLedgerLine(payment.paymentDate, "Tahsilat", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note,
+                    onEdit = { editTarget = LedgerEditEntry("JOB_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Tahsilat", payment.note) },
+                    onDelete = { deleteTarget = LedgerEditEntry("JOB_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Tahsilat", payment.note) })
             }
             item { SectionHeader("Şantiyedeki ekip", "+ Kişi ekle") { dialog = "assignment" } }
             if (assignments.isEmpty()) item { Text("Henüz ekip üyesi atanmadı.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -327,7 +334,9 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
                         Text("Anlaşma: ${MoneyFormatter.formatKurus(agreement.agreedAmountKurus, true)} · Ödeme: ${MoneyFormatter.formatKurus(contractorPayments, true)} · Mahsup: ${MoneyFormatter.formatKurus(deductions, true)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { selectedAgreement = agreement; dialog = "contractorPayment" }) { Text("Ödeme ekle") }
                         paymentEntries.forEach { payment ->
-                            Text("${payment.paymentDate}  ·  ${MoneyFormatter.formatKurus(payment.amountKurus, true)}${payment.note?.let { "  ·  $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            EditableLedgerLine(payment.paymentDate, "Taşeron ödemesi", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note,
+                                onEdit = { editTarget = LedgerEditEntry("CONTRACTOR_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Taşeron ödemesi", payment.note) },
+                                onDelete = { deleteTarget = LedgerEditEntry("CONTRACTOR_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Taşeron ödemesi", payment.note) })
                         }
                     }
                 }
@@ -335,11 +344,59 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
             item { SectionHeader("Malzeme alımları", "+ Malzeme") { dialog = "material" } }
             if (materials.isEmpty()) item { Text("Henüz malzeme kaydı yok.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(materials, key = { it.id }) { material ->
-                LedgerLine(material.purchaseDate, material.itemName, MoneyFormatter.formatKurus(material.amountKurus, true), if (material.accountingTreatment == "DEDUCT_FROM_SUBCONTRACT") "Taşeron bakiyesinden düşüldü" else "Ayrı iş gideri")
+                EditableLedgerLine(material.purchaseDate, material.itemName, MoneyFormatter.formatKurus(material.amountKurus, true), if (material.accountingTreatment == "DEDUCT_FROM_SUBCONTRACT") "Taşeron bakiyesinden düşüldü" else "Ayrı iş gideri",
+                    onEdit = { editTarget = LedgerEditEntry("MATERIAL", material.id, material.purchaseDate, material.amountKurus, material.itemName, material.note) },
+                    onDelete = { deleteTarget = LedgerEditEntry("MATERIAL", material.id, material.purchaseDate, material.amountKurus, material.itemName, material.note) })
             }
         }
     }
 
+    editTarget?.let { entry ->
+        SimpleMoneyDialog(
+            title = "Kaydı düzenle",
+            dateLabel = "Tarih",
+            onDismiss = { editTarget = null },
+            initialDate = formatIsoDate(entry.date),
+            initialAmount = MoneyFormatter.formatKurus(entry.amount),
+            initialNote = entry.note.orEmpty()
+        ) { date, amount, note ->
+            scope.launch {
+                runCatching {
+                    when (entry.type) {
+                        "JOB_PAYMENT" -> repository.updateJobPayment(entry.id, date, amount, note)
+                        "CONTRACTOR_PAYMENT" -> repository.updateSubcontractorPayment(entry.id, date, amount, note)
+                        "MATERIAL" -> repository.updateMaterial(entry.id, entry.title, date, amount, note)
+                    }
+                }.onFailure { ledgerError = it.message }
+            }
+            editTarget = null
+        }
+    }
+    deleteTarget?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Kaydı iptal et?") },
+            text = { Text(entry.title + " · " + MoneyFormatter.formatKurus(entry.amount, true) + "\nBu hareket bakiyelerden ve raporlardan çıkarılacak. İptal edilen kayıtlardan geri alınabilir.") },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch {
+                        runCatching {
+                            when (entry.type) {
+                                "JOB_PAYMENT" -> repository.voidJobPayment(entry.id)
+                                "CONTRACTOR_PAYMENT" -> repository.voidSubcontractorPayment(entry.id)
+                                "MATERIAL" -> repository.voidMaterial(entry.id)
+                            }
+                        }.onFailure { ledgerError = it.message }
+                    }
+                    deleteTarget = null
+                }) { Text("İptal et") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Vazgeç") } }
+        )
+    }
+    ledgerError?.let { error ->
+        AlertDialog(onDismissRequest = { ledgerError = null }, title = { Text("İşlem yapılamadı") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { ledgerError = null }) { Text("Tamam") } })
+    }
     when (dialog) {
         "jobPayment" -> SimpleMoneyDialog("Tahsilat ekle", "Tahsilat tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addJobPayment(jobId, date, amount, note) }; dialog = "" }
         "assignment" -> AddAssignmentDialog(repository, jobId, people, onDismiss = { dialog = "" }) { dialog = "" }
@@ -359,6 +416,28 @@ private fun SectionHeader(title: String, action: String, onClick: () -> Unit) {
         TextButton(onClick = onClick) { Icon(Icons.Default.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(action) }
     }
 }
+
+@Composable
+private data class LedgerEditEntry(val type: String, val id: String, val date: String, val amount: Long, val title: String, val note: String?)
+
+@Composable
+private fun EditableLedgerLine(date: String, title: String, amount: String, note: String?, onEdit: () -> Unit, onDelete: () -> Unit) {
+    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(date + (note?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(amount, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Düzenle") }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Sil / iptal et") }
+        }
+    }
+}
+
+private fun formatIsoDate(value: String): String = runCatching {
+    LocalDate.parse(value).format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale("tr", "TR")))
+}.getOrDefault(value)
 
 @Composable
 private fun LedgerLine(date: String, title: String, amount: String, note: String?) {
@@ -405,10 +484,18 @@ fun AddCategoryDialog(repository: AgendaRepository, onDismiss: () -> Unit, onCre
 }
 
 @Composable
-private fun SimpleMoneyDialog(title: String, dateLabel: String, onDismiss: () -> Unit, onSave: (String, Long, String?) -> Unit) {
-    var date by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
-    var amount by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+private fun SimpleMoneyDialog(
+    title: String,
+    dateLabel: String,
+    onDismiss: () -> Unit,
+    initialDate: String = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
+    initialAmount: String = "",
+    initialNote: String = "",
+    onSave: (String, Long, String?) -> Unit
+) {
+    var date by remember { mutableStateOf(initialDate) }
+    var amount by remember { mutableStateOf(initialAmount) }
+    var note by remember { mutableStateOf(initialNote) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
