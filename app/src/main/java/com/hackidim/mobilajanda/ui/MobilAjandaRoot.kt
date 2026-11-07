@@ -35,7 +35,14 @@ import com.hackidim.mobilajanda.ui.screens.ReportsScreen
 private enum class MainDestination { HOME, JOBS, WAGES, REPORTS, SETTINGS, JOB_FORM, JOB_DETAIL }
 
 @Composable
-fun MobilAjandaRoot(repository: AgendaRepository) {
+fun MobilAjandaRoot(
+    repository: AgendaRepository,
+    themeMode: String,
+    pinEnabled: Boolean,
+    onThemeSelected: (String) -> Unit,
+    onPinSet: (String) -> Unit,
+    onPinRemove: (String) -> Boolean
+) {
     var destination by remember { mutableStateOf(MainDestination.HOME) }
     var selectedJobId by remember { mutableStateOf<String?>(null) }
     var returnDestination by remember { mutableStateOf(MainDestination.JOBS) }
@@ -85,7 +92,7 @@ fun MobilAjandaRoot(repository: AgendaRepository) {
                 MainDestination.JOBS -> JobsScreen(repository, padding, onCreate = { returnDestination = MainDestination.JOBS; destination = MainDestination.JOB_FORM }, onOpen = { id -> selectedJobId = id; destination = MainDestination.JOB_DETAIL })
                 MainDestination.REPORTS -> ReportsScreen(repository, padding)
                 MainDestination.WAGES -> WagesScreen(repository, padding)
-                MainDestination.SETTINGS -> SettingsScreen(repository, padding)
+                MainDestination.SETTINGS -> SettingsScreen(repository, padding, themeMode, pinEnabled, onThemeSelected, onPinSet, onPinRemove)
                 MainDestination.JOB_FORM -> JobFormScreen(repository, padding, onBack = { destination = returnDestination }, onSaved = { id -> selectedJobId = id; destination = MainDestination.JOB_DETAIL })
                 MainDestination.JOB_DETAIL -> {
                     val jobId = selectedJobId
