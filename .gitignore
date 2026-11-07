@@ -10,3 +10,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 .DS_Store
+*.p12
+ANDROID_SIGNING_CONFIG_B64.txt
+SIGNING_BACKUP_README.txt

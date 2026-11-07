@@ -55,31 +55,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check release signing secrets
+      - name: Check release signing secret
         id: signing
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_CONFIG_B64: ${{ secrets.ANDROID_SIGNING_CONFIG_B64 }}
         run: |
-          if [[ -n "$KEYSTORE_B64" && -n "$STORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+          if [[ -n "$SIGNING_CONFIG_B64" ]]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets are not configured. Debug APK artifact was built; signed Release is skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "A one-time repository secret named ANDROID_SIGNING_CONFIG_B64 is required for signed Releases. The debug APK artifact was built." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Prepare signing key
         if: steps.signing.outputs.available == 'true'
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_CONFIG_B64: ${{ secrets.ANDROID_SIGNING_CONFIG_B64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/mobil-ajanda-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/mobil-ajanda-release.jks" >> "$GITHUB_ENV"
-
+          python3 - <<'PY'
+          import base64, json, os, re
+          from pathlib import Path
+          raw = base64.b64decode(os.environ["SIGNING_CONFIG_B64"], validate=True)
+          config = json.loads(raw.decode("utf-8"))
+          required = ("keystoreBase64", "storePassword", "keyAlias", "keyPassword")
+          if any(not isinstance(config.get(key), str) or not config[key] for key in required):
+              raise SystemExit("Signing configuration is missing required fields.")
+          if any("\n" in config[key] or "\r" in config[key] for key in required):
+              raise SystemExit("Signing configuration contains an invalid line break.")
+          keystore = base64.b64decode(config["keystoreBase64"], validate=True)
+          path = Path(os.environ["RUNNER_TEMP"]) / "mobil-ajanda-release.p12"
+          path.write_bytes(keystore)
+          values = {
+              "ANDROID_KEYSTORE_PATH": str(path),
+              "KEYSTORE_PASSWORD": config["storePassword"],
+              "KEY_ALIAS": config["keyAlias"],
+              "KEY_PASSWORD": config["keyPassword"],
+          }
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              for key, value in values.items():
+                  if "\n" in value or "\r" in value:
+                      raise SystemExit("Invalid signing value.")
+                  env.write(f"{key}={value}\n")
+          PY
       - name: Build signed release APK
         if: steps.signing.outputs.available == 'true'
         env:

@@ -13,7 +13,7 @@ android {
         applicationId = "com.hackidim.mobilajanda"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 3
         versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -27,6 +27,7 @@ android {
         if (!storePath.isNullOrBlank() && !storePasswordEnv.isNullOrBlank() && !keyAliasEnv.isNullOrBlank() && !keyPasswordEnv.isNullOrBlank()) {
             create("release") {
                 storeFile = file(storePath)
+                storeType = "PKCS12"
                 storePassword = storePasswordEnv
                 keyAlias = keyAliasEnv
                 keyPassword = keyPasswordEnv

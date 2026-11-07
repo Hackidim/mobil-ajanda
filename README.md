@@ -20,7 +20,9 @@ gradle testDebugUnitTest assembleDebug
 
 ## İmzalı Release
 
-İmzalı APK yayınlamak için repo Actions secrets gerekir: `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Bu anahtarlar güvenli secret deposunda tutulmalıdır; repoya keystore/parola commit edilmez. Secret'lar yoksa CI debug APK artifact üretir fakat güncellenebilir Release APK yayınlamaz.
+İmzalı ve güncellenebilir APK için GitHub deposunda bir kez `ANDROID_SIGNING_CONFIG_B64` adlı Actions secret oluşturulmalıdır. Değer, anahtar yedeği olarak verilen `ANDROID_SIGNING_CONFIG_B64.txt` dosyasındaki tek satırdır. Keystore dosyası ve secret metni repoya commit edilmez; güvenli biçimde ayrı yedeklenmelidir. Secret eklenene kadar CI yalnızca debug APK artifact üretir, Releases'e imzalı APK yayınlamaz.
+
+Aynı paket adı korunur ve `versionCode` her GitHub Actions çalışmasında otomatik artar.
 
 ## Yol haritası
 
