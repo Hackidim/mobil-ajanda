@@ -417,7 +417,6 @@ private fun SectionHeader(title: String, action: String, onClick: () -> Unit) {
     }
 }
 
-@Composable
 private data class LedgerEditEntry(val type: String, val id: String, val date: String, val amount: Long, val title: String, val note: String?)
 
 @Composable
