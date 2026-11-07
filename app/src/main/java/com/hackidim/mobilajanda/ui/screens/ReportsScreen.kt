@@ -3,6 +3,7 @@ package com.hackidim.mobilajanda.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Card
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackidim.mobilajanda.data.AgendaRepository
 import com.hackidim.mobilajanda.domain.MoneyFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(repository: AgendaRepository, padding: PaddingValues) {
     val jobs by repository.dao.observeJobs().collectAsStateWithLifecycle(initialValue = emptyList())

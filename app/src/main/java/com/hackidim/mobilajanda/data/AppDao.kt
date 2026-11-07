@@ -178,7 +178,7 @@ interface AppDao {
     @Query("SELECT * FROM daily_wage_records WHERE id = :id LIMIT 1")
     fun observeWageRecord(id: String): Flow<DailyWageRecordEntity?>
 
-    @Query("SELECT * FROM daily_wage_lines ORDER BY id")
+    @Query("SELECT l.* FROM daily_wage_lines l INNER JOIN daily_wage_records r ON r.id = l.recordId WHERE r.isVoid = 0 ORDER BY l.id")
     fun observeAllWageLines(): Flow<List<DailyWageLineEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)

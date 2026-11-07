@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ private class WageLineDraftState {
     var note by mutableStateOf("")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WagesScreen(repository: AgendaRepository, padding: PaddingValues) {
     var selectedRecordId by remember { mutableStateOf<String?>(null) }
@@ -261,6 +263,7 @@ private fun NewWageRecordDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WageRecordDetailScreen(repository: AgendaRepository, recordId: String, padding: PaddingValues, onBack: () -> Unit) {
     val record by repository.dao.observeWageRecord(recordId).collectAsStateWithLifecycle(initialValue = null)
