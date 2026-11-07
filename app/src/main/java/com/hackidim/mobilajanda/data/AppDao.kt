@@ -40,6 +40,9 @@ interface AppDao {
     @Query("SELECT * FROM customers ORDER BY name COLLATE NOCASE")
     fun observeCustomers(): Flow<List<CustomerEntity>>
 
+    @Query("SELECT name FROM customers WHERE id = :customerId LIMIT 1")
+    fun observeCustomerName(customerId: String): Flow<String?>
+
     @Query("SELECT * FROM persons WHERE isActive = 1 ORDER BY isMe DESC, name COLLATE NOCASE")
     fun observePersons(): Flow<List<PersonEntity>>
 

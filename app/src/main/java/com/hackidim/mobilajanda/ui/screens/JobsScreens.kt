@@ -97,7 +97,7 @@ fun DashboardScreen(
         Spacer(Modifier.height(8.dp))
         if (jobs.isEmpty()) EmptyState("Henüz iş kaydı yok", "İlk şantiyeni ekleyerek defterini oluşturmaya başla.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(jobs.take(5), key = { it.id }) { job -> JobCard(job, onClick = { onOpenJob(job.id) }) }
+            items(jobs.take(5), key = { it.id }) { job -> JobCard(repository, job, onClick = { onOpenJob(job.id) }) }
         }
     }
 }
@@ -140,15 +140,17 @@ fun JobsScreen(
             Spacer(Modifier.height(8.dp))
             if (filtered.isEmpty()) EmptyState("Aradığın iş bulunamadı", "Yeni bir iş ekleyebilir veya aramayı temizleyebilirsin.")
             else LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(filtered, key = { it.id }) { JobCard(it, onClick = { onOpen(it.id) }) }
+                items(filtered, key = { it.id }) { JobCard(repository, it, onClick = { onOpen(it.id) }) }
             }
         }
     }
 }
 
 @Composable
-private fun JobCard(job: JobEntity, onClick: () -> Unit) {
-    val paid by remember(job.id) { androidx.compose.runtime.mutableStateOf(0L) }
+private fun JobCard(repository: AgendaRepository, job: JobEntity, onClick: () -> Unit) {
+    val paid by repository.dao.observeJobPaidTotal(job.id).collectAsStateWithLifecycle(initialValue = 0L)
+    val customerName by repository.dao.observeCustomerName(job.customerId.orEmpty()).collectAsStateWithLifecycle(initialValue = null)
+    val remaining = (job.agreedAmountKurus - paid).coerceAtLeast(0L)
     ElevatedCard(onClick = onClick, shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .08f)) {
@@ -157,9 +159,10 @@ private fun JobCard(job: JobEntity, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(job.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(customerName ?: "Müşteri eklenmedi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(job.address ?: "Adres eklenmedi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Spacer(Modifier.height(6.dp))
-                Text("${statusLabel(job.status)}  ·  ${MoneyFormatter.formatKurus(job.agreedAmountKurus, true)}", style = MaterialTheme.typography.labelMedium)
+                Text("${statusLabel(job.status)}  ·  Kalan ${MoneyFormatter.formatKurus(remaining, true)}", style = MaterialTheme.typography.labelMedium)
             }
             Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -257,6 +260,7 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
     val payments by repository.dao.observeJobPayments(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val paid by repository.dao.observeJobPaidTotal(jobId).collectAsStateWithLifecycle(initialValue = 0L)
     val categories by repository.dao.observeJobCategories(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val customerName by repository.dao.observeCustomerName(job?.customerId.orEmpty()).collectAsStateWithLifecycle(initialValue = null)
     val agreements by repository.dao.observeAgreements(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val assignments by repository.dao.observeJobAssignments(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val materials by repository.dao.observeMaterials(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -275,7 +279,7 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
                     Column(Modifier.padding(18.dp)) {
                         Text(statusLabel(job!!.status), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
                         Text(job!!.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(job!!.customerId?.let { "Müşteri kaydı" } ?: "Müşteri eklenmedi", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(customerName ?: "Müşteri eklenmedi", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(job!!.address ?: "Adres eklenmedi", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Divider(Modifier.padding(vertical = 12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -451,7 +455,8 @@ private fun AddAssignmentDialog(repository: AgendaRepository, jobId: String, peo
 
 @Composable
 private fun AddAgreementDialog(repository: AgendaRepository, jobId: String, people: List<com.hackidim.mobilajanda.data.PersonEntity>, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    var selectedPerson by remember { mutableStateOf(people.firstOrNull()?.id.orEmpty()) }
+    val eligiblePeople = remember(people) { people.filter { !it.isMe && it.roleType in listOf("SUBCONTRACTOR", "MIXED", "WORKER") } }
+    var selectedPerson by remember(eligiblePeople) { mutableStateOf(eligiblePeople.firstOrNull()?.id.orEmpty()) }
     var scopeType by remember { mutableStateOf("LABOR_ONLY") }
     var amount by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
@@ -464,7 +469,7 @@ private fun AddAgreementDialog(repository: AgendaRepository, jobId: String, peop
         title = { Text("Taşeron anlaşması") },
         text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(390.dp)) {
             item { Text("Taşeron seç") }
-            items(people.filter { it.roleType in listOf("SUBCONTRACTOR", "MIXED", "WORKER") }, key = { it.id }) { person ->
+            items(eligiblePeople, key = { it.id }) { person ->
                 SelectableRow(person.name, selectedPerson == person.id) { selectedPerson = person.id }
             }
             item { Divider(); OutlinedTextField(newPerson, { newPerson = it }, Modifier.fillMaxWidth(), label = { Text("Listede yok mu? Yeni kişi") }, singleLine = true) }
