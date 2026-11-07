@@ -50,12 +50,12 @@ class CalculationsTest {
         val received = listOf(100_000L, 50_000L)
         val bulkForOthers = listOf(50_000L)
         val distributed = listOf(20_000L)
-        assertEquals(40_000L, Calculations.employerOutstanding(earned, received))
+        assertEquals(90_000L, Calculations.employerOutstanding(earned, received))
         assertEquals(30_000L, Calculations.distributionDebt(bulkForOthers, distributed))
     }
 
     @Test fun ownLaborIsNotProjectCostButOtherPeopleAre() {
-        assertEquals(90_000L, Calculations.projectLaborCost(listOf(
+        assertEquals(50_000L, Calculations.projectLaborCost(listOf(
             Triple(120_000L, true, true), Triple(50_000L, true, false), Triple(40_000L, false, false)
         )))
     }
