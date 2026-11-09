@@ -150,7 +150,9 @@ data class SubcontractorPaymentEntity(
     val amountKurus: Long,
     val method: String = "CASH",
     val note: String? = null,
-    val isVoid: Boolean = false
+    val isVoid: Boolean = false,
+    val fundingSource: String = "UNSPECIFIED",
+    val linkedJobPaymentId: String? = null
 )
 
 @Entity(

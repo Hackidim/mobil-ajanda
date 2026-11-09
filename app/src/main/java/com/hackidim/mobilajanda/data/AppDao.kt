@@ -109,8 +109,17 @@ interface AppDao {
     @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM job_payments WHERE jobId = :jobId AND isVoid = 0")
     fun observeJobPaidTotal(jobId: String): Flow<Long>
 
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM job_payments WHERE jobId = :jobId AND isVoid = 0 AND method != 'DIRECT_TO_CONTRACTOR'")
+    fun observeJobCashReceivedTotal(jobId: String): Flow<Long>
+
+    @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM job_payments WHERE jobId = :jobId AND isVoid = 0 AND method = 'DIRECT_TO_CONTRACTOR'")
+    fun observeJobDirectSettlementTotal(jobId: String): Flow<Long>
+
     @Query("SELECT * FROM subcontract_agreements WHERE jobId = :jobId ORDER BY agreementDate DESC")
     fun observeAgreements(jobId: String): Flow<List<SubcontractAgreementEntity>>
+
+    @Query("SELECT * FROM subcontract_agreements WHERE id = :id LIMIT 1")
+    suspend fun getAgreement(id: String): SubcontractAgreementEntity?
 
     @Query("SELECT * FROM persons WHERE id = :personId")
     fun observePerson(personId: String): Flow<PersonEntity?>
@@ -135,6 +144,9 @@ interface AppDao {
 
     @Query("SELECT COALESCE(SUM(amountKurus), 0) FROM subcontractor_payments WHERE agreementId = :agreementId AND isVoid = 0")
     fun observeSubcontractorPaidTotal(agreementId: String): Flow<Long>
+
+    @Query("SELECT COALESCE(SUM(p.amountKurus), 0) FROM subcontractor_payments p INNER JOIN subcontract_agreements a ON a.id = p.agreementId WHERE a.jobId = :jobId AND p.isVoid = 0 AND p.fundingSource = :source")
+    fun observeJobSubcontractorPaymentsBySource(jobId: String, source: String): Flow<Long>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMaterial(material: MaterialExpenseEntity)
@@ -250,8 +262,11 @@ interface AppDao {
     @Query("UPDATE job_payments SET isVoid = 1 WHERE id = :id")
     suspend fun voidJobPayment(id: String)
 
-    @Query("UPDATE subcontractor_payments SET paymentDate = :date, amountKurus = :amount, note = :note WHERE id = :id")
-    suspend fun updateSubcontractorPayment(id: String, date: String, amount: Long, note: String?)
+    @Query("UPDATE subcontractor_payments SET paymentDate = :date, amountKurus = :amount, note = :note, fundingSource = :fundingSource, linkedJobPaymentId = :linkedJobPaymentId WHERE id = :id")
+    suspend fun updateSubcontractorPayment(id: String, date: String, amount: Long, note: String?, fundingSource: String, linkedJobPaymentId: String?)
+
+    @Query("SELECT * FROM subcontractor_payments WHERE id = :id LIMIT 1")
+    suspend fun getSubcontractorPayment(id: String): SubcontractorPaymentEntity?
 
     @Query("UPDATE subcontractor_payments SET isVoid = 1 WHERE id = :id")
     suspend fun voidSubcontractorPayment(id: String)

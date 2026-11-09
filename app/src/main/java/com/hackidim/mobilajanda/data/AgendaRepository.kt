@@ -47,7 +47,7 @@ class AgendaRepository(private val db: AppDatabase) {
                 if (cursor.moveToFirst()) cursor.getString(0) else "no result"
             }
             require(integrity == "ok") { "Yedek dosyası sağlam değil; mevcut veriler korunuyor." }
-            require(checkDb.version in 1..2) { "Bu yedek dosyasının veritabanı sürümü desteklenmiyor." }
+            require(checkDb.version in 1..3) { "Bu yedek dosyasının veritabanı sürümü desteklenmiyor." }
         } finally {
             checkDb.close()
         }
@@ -174,12 +174,42 @@ class AgendaRepository(private val db: AppDatabase) {
 
     suspend fun voidJobPayment(id: String) = dao.voidJobPayment(id)
 
-    suspend fun updateSubcontractorPayment(id: String, date: String, amountKurus: Long, note: String?) {
+    suspend fun updateSubcontractorPayment(id: String, date: String, amountKurus: Long, note: String?, fundingSource: String) = db.withTransaction {
         require(amountKurus > 0) { "Ödeme tutarı sıfırdan büyük olmalıdır." }
-        dao.updateSubcontractorPayment(id, date, amountKurus, note?.ifBlank { null })
+        require(fundingSource in setOf("JOB_CASH", "PERSONAL", "CUSTOMER_DIRECT")) { "Ödeme kaynağı geçersiz." }
+        val existing = dao.getSubcontractorPayment(id) ?: error("Taşeron ödeme kaydı bulunamadı.")
+        require(!existing.isVoid) { "İptal edilen kayıt geri yüklenmeden düzenlenemez." }
+        val cleanNote = note?.ifBlank { null }
+        var linkedJobPaymentId = existing.linkedJobPaymentId
+        if (fundingSource == "CUSTOMER_DIRECT") {
+            if (linkedJobPaymentId == null) {
+                val agreement = dao.getAgreement(existing.agreementId) ?: error("Taşeron anlaşması bulunamadı.")
+                linkedJobPaymentId = UUID.randomUUID().toString()
+                dao.insertJobPayment(JobPaymentEntity(
+                    linkedJobPaymentId, agreement.jobId, date, amountKurus,
+                    method = "DIRECT_TO_CONTRACTOR",
+                    note = cleanNote?.let { "Müşteri doğrudan taşerona ödedi · $it" } ?: "Müşteri doğrudan taşerona ödedi"
+                ))
+            } else {
+                dao.updateJobPayment(
+                    linkedJobPaymentId, date, amountKurus,
+                    cleanNote?.let { "Müşteri doğrudan taşerona ödedi · $it" } ?: "Müşteri doğrudan taşerona ödedi"
+                )
+                // Re-activate the linked settlement if it was previously voided independently.
+                dao.restoreJobPayment(linkedJobPaymentId)
+            }
+        } else if (linkedJobPaymentId != null) {
+            dao.voidJobPayment(linkedJobPaymentId)
+            linkedJobPaymentId = null
+        }
+        dao.updateSubcontractorPayment(id, date, amountKurus, cleanNote, fundingSource, linkedJobPaymentId)
     }
 
-    suspend fun voidSubcontractorPayment(id: String) = dao.voidSubcontractorPayment(id)
+    suspend fun voidSubcontractorPayment(id: String) = db.withTransaction {
+        val payment = dao.getSubcontractorPayment(id) ?: return@withTransaction
+        dao.voidSubcontractorPayment(id)
+        payment.linkedJobPaymentId?.let { dao.voidJobPayment(it) }
+    }
 
     suspend fun updateMaterial(id: String, name: String, date: String, amountKurus: Long, note: String?) {
         require(name.isNotBlank()) { "Malzeme adı zorunludur." }
@@ -217,7 +247,11 @@ class AgendaRepository(private val db: AppDatabase) {
 
 
     suspend fun restoreJobPayment(id: String) = dao.restoreJobPayment(id)
-    suspend fun restoreSubcontractorPayment(id: String) = dao.restoreSubcontractorPayment(id)
+    suspend fun restoreSubcontractorPayment(id: String) = db.withTransaction {
+        val payment = dao.getSubcontractorPayment(id) ?: error("Taşeron ödeme kaydı bulunamadı.")
+        dao.restoreSubcontractorPayment(id)
+        payment.linkedJobPaymentId?.let { dao.restoreJobPayment(it) }
+    }
     suspend fun restoreMaterial(id: String) = dao.restoreMaterial(id)
     suspend fun restoreWageRecord(id: String) = db.withTransaction {
         dao.restoreWageRecord(id)
@@ -322,9 +356,24 @@ class AgendaRepository(private val db: AppDatabase) {
         return id
     }
 
-    suspend fun addSubcontractorPayment(agreementId: String, date: String, amountKurus: Long, note: String?) {
+    suspend fun addSubcontractorPayment(agreementId: String, date: String, amountKurus: Long, note: String?, fundingSource: String) = db.withTransaction {
         require(amountKurus > 0) { "Ödeme tutarı sıfırdan büyük olmalıdır." }
-        dao.insertSubcontractorPayment(SubcontractorPaymentEntity(UUID.randomUUID().toString(), agreementId, date, amountKurus, note = note?.ifBlank { null }))
+        require(fundingSource in setOf("JOB_CASH", "PERSONAL", "CUSTOMER_DIRECT")) { "Ödeme kaynağı geçersiz." }
+        val cleanNote = note?.ifBlank { null }
+        var linkedJobPaymentId: String? = null
+        if (fundingSource == "CUSTOMER_DIRECT") {
+            val agreement = dao.getAgreement(agreementId) ?: error("Taşeron anlaşması bulunamadı.")
+            linkedJobPaymentId = UUID.randomUUID().toString()
+            dao.insertJobPayment(JobPaymentEntity(
+                linkedJobPaymentId, agreement.jobId, date, amountKurus,
+                method = "DIRECT_TO_CONTRACTOR",
+                note = cleanNote?.let { "Müşteri doğrudan taşerona ödedi · $it" } ?: "Müşteri doğrudan taşerona ödedi"
+            ))
+        }
+        dao.insertSubcontractorPayment(SubcontractorPaymentEntity(
+            UUID.randomUUID().toString(), agreementId, date, amountKurus,
+            note = cleanNote, fundingSource = fundingSource, linkedJobPaymentId = linkedJobPaymentId
+        ))
     }
 
     suspend fun addMaterial(

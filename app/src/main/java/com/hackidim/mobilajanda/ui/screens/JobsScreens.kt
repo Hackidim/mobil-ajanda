@@ -152,7 +152,7 @@ fun JobsScreen(
 private fun JobCard(repository: AgendaRepository, job: JobEntity, onClick: () -> Unit) {
     val paid by repository.dao.observeJobPaidTotal(job.id).collectAsStateWithLifecycle(initialValue = 0L)
     val customerName by repository.dao.observeCustomerName(job.customerId.orEmpty()).collectAsStateWithLifecycle(initialValue = null)
-    val remaining = (job.agreedAmountKurus - paid).coerceAtLeast(0L)
+    val remaining = job.agreedAmountKurus - paid
     ElevatedCard(onClick = onClick, shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .08f)) {
@@ -164,7 +164,7 @@ private fun JobCard(repository: AgendaRepository, job: JobEntity, onClick: () ->
                 Text(customerName ?: "Müşteri eklenmedi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(job.address ?: "Adres eklenmedi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Spacer(Modifier.height(6.dp))
-                Text("${statusLabel(job.status)}  ·  Kalan ${MoneyFormatter.formatKurus(remaining, true)}", style = MaterialTheme.typography.labelMedium)
+                Text("${statusLabel(job.status)}  ·  ${if (remaining >= 0) "Kalan alacak" else "Fazla tahsilat"} ${MoneyFormatter.formatKurus(kotlin.math.abs(remaining), true)}", style = MaterialTheme.typography.labelMedium)
             }
             Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

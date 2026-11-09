@@ -1,5 +1,9 @@
 package com.hackidim.mobilajanda.ui
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +50,34 @@ fun MobilAjandaRoot(
     var destination by remember { mutableStateOf(MainDestination.HOME) }
     var selectedJobId by remember { mutableStateOf<String?>(null) }
     var returnDestination by remember { mutableStateOf(MainDestination.JOBS) }
+    var lastBackPressAt by remember { mutableStateOf(0L) }
+    val context = LocalContext.current
+
+    BackHandler {
+        when {
+            destination == MainDestination.JOB_DETAIL -> {
+                destination = MainDestination.JOBS
+                lastBackPressAt = 0L
+            }
+            destination == MainDestination.JOB_FORM -> {
+                destination = returnDestination
+                lastBackPressAt = 0L
+            }
+            destination != MainDestination.HOME -> {
+                destination = MainDestination.HOME
+                lastBackPressAt = 0L
+            }
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressAt <= 2_000L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressAt = now
+                    Toast.makeText(context, "Çıkmak için tekrar geri tuşuna bas", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val showBottomBar = destination in setOf(MainDestination.HOME, MainDestination.JOBS, MainDestination.WAGES, MainDestination.REPORTS, MainDestination.SETTINGS)
     Scaffold(
