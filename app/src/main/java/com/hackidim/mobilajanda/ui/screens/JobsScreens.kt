@@ -261,6 +261,10 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
     val job by repository.dao.observeJob(jobId).collectAsStateWithLifecycle(initialValue = null)
     val payments by repository.dao.observeJobPayments(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val paid by repository.dao.observeJobPaidTotal(jobId).collectAsStateWithLifecycle(initialValue = 0L)
+    val cashReceived by repository.dao.observeJobCashReceivedTotal(jobId).collectAsStateWithLifecycle(initialValue = 0L)
+    val directSettlement by repository.dao.observeJobDirectSettlementTotal(jobId).collectAsStateWithLifecycle(initialValue = 0L)
+    val paidFromJobCash by repository.dao.observeJobSubcontractorPaymentsBySource(jobId, "JOB_CASH").collectAsStateWithLifecycle(initialValue = 0L)
+    val paidFromPersonal by repository.dao.observeJobSubcontractorPaymentsBySource(jobId, "PERSONAL").collectAsStateWithLifecycle(initialValue = 0L)
     val categories by repository.dao.observeJobCategories(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
     val customerName by repository.dao.observeCustomerName(job?.customerId.orEmpty()).collectAsStateWithLifecycle(initialValue = null)
     val agreements by repository.dao.observeAgreements(jobId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -288,13 +292,27 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
                         Text(job!!.address ?: "Adres eklenmedi", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Divider(Modifier.padding(vertical = 12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column { Text("Anlaşılan", style = MaterialTheme.typography.labelMedium); Text(MoneyFormatter.formatKurus(job!!.agreedAmountKurus, true), fontWeight = FontWeight.Bold) }
-                            Column(horizontalAlignment = Alignment.End) { Text("Tahsil edilen", style = MaterialTheme.typography.labelMedium); Text(MoneyFormatter.formatKurus(paid, true), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold) }
+                            Column { Text("Anlaşma bedeli", style = MaterialTheme.typography.labelMedium); Text(MoneyFormatter.formatKurus(job!!.agreedAmountKurus, true), fontWeight = FontWeight.Bold) }
+                            Column(horizontalAlignment = Alignment.End) { Text("Müşteri hesabına ödenen", style = MaterialTheme.typography.labelMedium); Text(MoneyFormatter.formatKurus(paid, true), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold) }
                         }
                         Spacer(Modifier.height(10.dp))
                         val remain = job!!.agreedAmountKurus - paid
-                        Text("Kalan alacak", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(MoneyFormatter.formatKurus(remain, true), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(if (remain >= 0) "Kalan müşteri alacağı" else "Fazla tahsilat", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(MoneyFormatter.formatKurus(kotlin.math.abs(remain), true), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            item {
+                ElevatedCard(shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Proje finansı", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Müşteri ödemeleri, taşeron hesapları ve iş kasası ayrı izlenir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FinanceSummaryRow("Müşteriden kasaya giren", cashReceived)
+                        FinanceSummaryRow("Müşterinin taşerona doğrudan ödediği", directSettlement)
+                        FinanceSummaryRow("İş kasasından taşerona ödenen", paidFromJobCash)
+                        FinanceSummaryRow("Kendi cebinden taşerona ödenen", paidFromPersonal)
+                        Divider()
+                        FinanceSummaryRow("İş kasasında kalan", cashReceived - paidFromJobCash, emphasize = true)
                     }
                 }
             }
@@ -305,9 +323,13 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
             }
             if (payments.isEmpty()) item { Text("Henüz tahsilat yok.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(payments, key = { it.id }) { payment ->
-                EditableLedgerLine(payment.paymentDate, "Tahsilat", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note,
-                    onEdit = { editTarget = LedgerEditEntry("JOB_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Tahsilat", payment.note) },
-                    onDelete = { deleteTarget = LedgerEditEntry("JOB_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Tahsilat", payment.note) })
+                if (payment.method == "DIRECT_TO_CONTRACTOR") {
+                    LedgerLine(payment.paymentDate, "Müşteri doğrudan taşerona ödedi", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note)
+                } else {
+                    EditableLedgerLine(payment.paymentDate, "Tahsilat", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note,
+                        onEdit = { editTarget = LedgerEditEntry("JOB_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Tahsilat", payment.note) },
+                        onDelete = { deleteTarget = LedgerEditEntry("JOB_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Tahsilat", payment.note) })
+                }
             }
             item { SectionHeader("Şantiyedeki ekip", "+ Kişi ekle") { dialog = "assignment" } }
             if (assignments.isEmpty()) item { Text("Henüz ekip üyesi atanmadı.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -334,9 +356,9 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
                         Text("Anlaşma: ${MoneyFormatter.formatKurus(agreement.agreedAmountKurus, true)} · Ödeme: ${MoneyFormatter.formatKurus(contractorPayments, true)} · Mahsup: ${MoneyFormatter.formatKurus(deductions, true)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { selectedAgreement = agreement; dialog = "contractorPayment" }) { Text("Ödeme ekle") }
                         paymentEntries.forEach { payment ->
-                            EditableLedgerLine(payment.paymentDate, "Taşeron ödemesi", MoneyFormatter.formatKurus(payment.amountKurus, true), payment.note,
-                                onEdit = { editTarget = LedgerEditEntry("CONTRACTOR_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Taşeron ödemesi", payment.note) },
-                                onDelete = { deleteTarget = LedgerEditEntry("CONTRACTOR_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Taşeron ödemesi", payment.note) })
+                            EditableLedgerLine(payment.paymentDate, "Taşeron ödemesi", MoneyFormatter.formatKurus(payment.amountKurus, true), fundingSourceLabel(payment.fundingSource) + (payment.note?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                                onEdit = { editTarget = LedgerEditEntry("CONTRACTOR_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Taşeron ödemesi", payment.note, payment.fundingSource) },
+                                onDelete = { deleteTarget = LedgerEditEntry("CONTRACTOR_PAYMENT", payment.id, payment.paymentDate, payment.amountKurus, "Taşeron ödemesi", payment.note, payment.fundingSource) })
                         }
                     }
                 }
@@ -352,24 +374,40 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
     }
 
     editTarget?.let { entry ->
-        SimpleMoneyDialog(
-            title = "Kaydı düzenle",
-            dateLabel = "Tarih",
-            onDismiss = { editTarget = null },
-            initialDate = formatIsoDate(entry.date),
-            initialAmount = MoneyFormatter.formatKurus(entry.amount),
-            initialNote = entry.note.orEmpty()
-        ) { date, amount, note ->
-            scope.launch {
-                runCatching {
-                    when (entry.type) {
-                        "JOB_PAYMENT" -> repository.updateJobPayment(entry.id, date, amount, note)
-                        "CONTRACTOR_PAYMENT" -> repository.updateSubcontractorPayment(entry.id, date, amount, note)
-                        "MATERIAL" -> repository.updateMaterial(entry.id, entry.title, date, amount, note)
-                    }
-                }.onFailure { ledgerError = it.message }
+        if (entry.type == "CONTRACTOR_PAYMENT") {
+            SubcontractorPaymentDialog(
+                title = "Taşeron ödemesini düzenle",
+                onDismiss = { editTarget = null },
+                initialDate = formatIsoDate(entry.date),
+                initialAmount = MoneyFormatter.formatKurus(entry.amount),
+                initialNote = entry.note.orEmpty(),
+                initialFundingSource = entry.fundingSource
+            ) { date, amount, note, source ->
+                scope.launch {
+                    runCatching { repository.updateSubcontractorPayment(entry.id, date, amount, note, source) }
+                        .onFailure { ledgerError = it.message }
+                }
+                editTarget = null
             }
-            editTarget = null
+        } else {
+            SimpleMoneyDialog(
+                title = "Kaydı düzenle",
+                dateLabel = "Tarih",
+                onDismiss = { editTarget = null },
+                initialDate = formatIsoDate(entry.date),
+                initialAmount = MoneyFormatter.formatKurus(entry.amount),
+                initialNote = entry.note.orEmpty()
+            ) { date, amount, note ->
+                scope.launch {
+                    runCatching {
+                        when (entry.type) {
+                            "JOB_PAYMENT" -> repository.updateJobPayment(entry.id, date, amount, note)
+                            "MATERIAL" -> repository.updateMaterial(entry.id, entry.title, date, amount, note)
+                        }
+                    }.onFailure { ledgerError = it.message }
+                }
+                editTarget = null
+            }
         }
     }
     deleteTarget?.let { entry ->
@@ -401,7 +439,12 @@ fun JobDetailScreen(repository: AgendaRepository, jobId: String, padding: Paddin
         "jobPayment" -> SimpleMoneyDialog("Tahsilat ekle", "Tahsilat tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addJobPayment(jobId, date, amount, note) }; dialog = "" }
         "assignment" -> AddAssignmentDialog(repository, jobId, people, onDismiss = { dialog = "" }) { dialog = "" }
         "agreement" -> AddAgreementDialog(repository, jobId, people, onDismiss = { dialog = "" }) { dialog = "" }
-        "contractorPayment" -> selectedAgreement?.let { agreement -> SimpleMoneyDialog("Taşerona ödeme", "Ödeme tarihi", onDismiss = { dialog = "" }) { date, amount, note -> scope.launch { repository.addSubcontractorPayment(agreement.id, date, amount, note) }; dialog = "" } }
+        "contractorPayment" -> selectedAgreement?.let { agreement ->
+            SubcontractorPaymentDialog("Taşerona ödeme", onDismiss = { dialog = "" }) { date, amount, note, source ->
+                scope.launch { runCatching { repository.addSubcontractorPayment(agreement.id, date, amount, note, source) }.onFailure { ledgerError = it.message } }
+                dialog = ""
+            }
+        }
         "material" -> AddMaterialDialog(repository, jobId, agreements, people, onDismiss = { dialog = "" }) { dialog = "" }
     }
 }
@@ -417,7 +460,7 @@ private fun SectionHeader(title: String, action: String, onClick: () -> Unit) {
     }
 }
 
-private data class LedgerEditEntry(val type: String, val id: String, val date: String, val amount: Long, val title: String, val note: String?)
+private data class LedgerEditEntry(val type: String, val id: String, val date: String, val amount: Long, val title: String, val note: String?, val fundingSource: String = "UNSPECIFIED")
 
 @Composable
 private fun EditableLedgerLine(date: String, title: String, amount: String, note: String?, onEdit: () -> Unit, onDelete: () -> Unit) {
@@ -478,6 +521,67 @@ fun AddCategoryDialog(repository: AgendaRepository, onDismiss: () -> Unit, onCre
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         } },
         confirmButton = { Button(onClick = { scope.launch { runCatching { repository.addCategory(name, group) }.onSuccess(onCreated).onFailure { error = it.message } } }) { Text("Ekle") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+}
+
+private fun fundingSourceLabel(source: String): String = when (source) {
+    "JOB_CASH" -> "İş kasasından"
+    "PERSONAL" -> "Kendi cebimden"
+    "CUSTOMER_DIRECT" -> "Müşteri doğrudan ödedi"
+    else -> "Ödeme kaynağı belirtilmemiş"
+}
+
+@Composable
+private fun FinanceSummaryRow(label: String, amount: Long, emphasize: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = if (emphasize) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium, fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Normal)
+        Text(MoneyFormatter.formatKurus(amount, true), style = if (emphasize) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = if (emphasize) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun SubcontractorPaymentDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    initialDate: String = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
+    initialAmount: String = "",
+    initialNote: String = "",
+    initialFundingSource: String = "JOB_CASH",
+    onSave: (String, Long, String?, String) -> Unit
+) {
+    var date by remember { mutableStateOf(initialDate) }
+    var amount by remember { mutableStateOf(initialAmount) }
+    var note by remember { mutableStateOf(initialNote) }
+    var source by remember { mutableStateOf(initialFundingSource.takeIf { it in setOf("JOB_CASH", "PERSONAL", "CUSTOMER_DIRECT") } ?: "JOB_CASH") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Tarih (gg.aa.yyyy)") }, singleLine = true)
+                MoneyField(amount, { amount = it }, Modifier.fillMaxWidth())
+                Text("Ödeme kaynağı", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                SelectableRow("İş kasasından (müşteri tahsilatından)", source == "JOB_CASH") { source = "JOB_CASH" }
+                SelectableRow("Kendi cebimden", source == "PERSONAL") { source = "PERSONAL" }
+                SelectableRow("Müşteri doğrudan ustaya ödedi", source == "CUSTOMER_DIRECT") { source = "CUSTOMER_DIRECT" }
+                Text("Üç seçenek de taşeron borcunu azaltır. Sadece iş kasasından yapılan ödeme kasa bakiyesini düşürür; müşterinin doğrudan ödediği tutar müşteri alacağından da mahsup edilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Not (isteğe bağlı)") }, minLines = 2)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val value = MoneyFormatter.parseKurus(amount)
+                if (value == null || value <= 0) error = "Geçerli bir tutar gir."
+                else {
+                    val iso = parseTurkishDate(date)
+                    if (iso == null) error = "Tarihi gg.aa.yyyy biçiminde gir."
+                    else onSave(iso, value, note, source)
+                }
+            }) { Text("Kaydet") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
     )
 }
